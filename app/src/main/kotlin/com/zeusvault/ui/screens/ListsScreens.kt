@@ -402,14 +402,15 @@ private fun WishPhoto(attachmentId: Long?, onChange: (Long?) -> Unit) {
         onChange(s.db.attachments().insert(com.zeusvault.core.data.AttachmentEntity(recordId = null, name = "Wishlist photo", mime = "image/jpeg", fileName = name, kind = "photo", size = size, createdAt = System.currentTimeMillis())))
     }
     val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { readBitmap(context, it) }?.let(::save) }
-    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { b -> app.autoLock.suspended = false; b?.let(::save) }
+    val camSnacks = com.zeusvault.ui.components.LocalSnacks.current
+    val takePhoto = com.zeusvault.ui.components.rememberCameraPhoto(onError = { camSnacks.error(it) }) { save(it) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val b = bmp
         if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), "Item photo", Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else com.zeusvault.ui.components.IconBlob(ZIcons.Image, peach = true, size = 72.dp, iconSize = 30.dp)
         Spacer(Modifier.width(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill("Take photo", onClick = { app.autoLock.suspended = true; camera.launch(null) })
+            Pill("Take photo", onClick = takePhoto)
             Pill("Gallery or screenshot", onClick = { gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) })
             if (b != null) Pill("Remove photo", peach = true, onClick = { onChange(null) })
         }

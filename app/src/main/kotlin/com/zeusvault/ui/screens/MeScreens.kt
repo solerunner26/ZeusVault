@@ -115,7 +115,8 @@ fun MeScreen() {
         app.saveProfilePhoto(s, p.id, jpeg); app.refreshAll(); photo = app.ambient.read().photo; snacks.show("Photo updated")
     }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { readBitmap(context, it) }?.let { savePhoto(squareJpeg(it)) } }
-    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> app.autoLock.suspended = false; b?.let { savePhoto(squareJpeg(it)) } }
+    val camSnacks = com.zeusvault.ui.components.LocalSnacks.current
+    val takePhoto = com.zeusvault.ui.components.rememberCameraPhoto(onError = { camSnacks.error(it) }) { savePhoto(squareJpeg(it)) }
     Screen("Me", "Profile, family and settings") {
         item {
             ClayCard(Modifier.fillMaxWidth(), onClick = { profile?.let { nav.navigate("edit/my_profile/${it.id}") } }) {
@@ -129,7 +130,7 @@ fun MeScreen() {
                     Pill("Edit")
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("New photo", onClick = { app.autoLock.suspended = true; takePhoto.launch(null) })
+                    Pill("New photo", onClick = takePhoto)
                     Pill("From gallery", onClick = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                 }
             }

@@ -162,7 +162,8 @@ fun Onboarding(app: AppContainer, onDone: () -> Unit) {
     var restoring by remember { mutableStateOf(false) }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { readBitmap(context, it) }?.let { photo = squareJpeg(it) } }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> bmp?.let { photo = squareJpeg(it) } }
+    val camSnacks = com.zeusvault.ui.components.LocalSnacks.current
+    val takePhoto = com.zeusvault.ui.components.rememberCameraPhoto(onError = { camSnacks.error(it) }) { photo = squareJpeg(it) }
 
     if (restoring) { RestoreFlow(app, onCancel = { restoring = false }, onDone = onDone); return }
 
@@ -184,7 +185,7 @@ fun Onboarding(app: AppContainer, onDone: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Avatar(photo, first)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Take photo", onClick = { app.autoLock.suspended = true; camera.launch(null) })
+                        Pill("Take photo", onClick = takePhoto)
                         Pill("From gallery", onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                         if (photo != null) Pill("Remove", peach = true, onClick = { photo = null })
                     }

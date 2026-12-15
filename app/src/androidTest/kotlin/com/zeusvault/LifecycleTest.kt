@@ -157,4 +157,37 @@ class LifecycleTest {
         scenario!!.onActivity { it.startActivity(RouteGate.sign(ctx, Intent(ctx, MainActivity::class.java), "settings/security")) }
         rule.waitText("Erase after 15 wrong PINs")
     }
+
+    /** "Don't keep activities": the activity is destroyed and rebuilt while the vault stays open. */
+    @Test fun activityDestroyedAndRebuiltStaysUsable() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitTag("home")
+        app.pendingRoute.value = "expenses"
+        rule.waitTag("spent_card")
+        repeat(3) {
+            scenario!!.recreate()
+            rule.waitUntil(20_000) { rule.onAllNodesWithTag("home").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("spent_card").fetchSemanticsNodes().isNotEmpty() }
+        }
+        // Still unlocked and working: open a form and save.
+        app.pendingRoute.value = "expense/0"
+        rule.waitTag("amount")
+        rule.onNodeWithTag("amount").performTextInput("99")
+        rule.onNodeWithTag("payee").performTextInput("Chai")
+        rule.onAllNodesWithTag("screen_list").onFirst().performScrollToNode(hasTestTag("save_expense"))
+        rule.onNodeWithTag("save_expense").tap()
+        // Saving returns to the screen it came from (Expenses, restored after the rebuild).
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("save_expense").fetchSemanticsNodes().isEmpty() }
+        assertEquals(1, runBlocking { app.session.value!!.db.expenses().allOnce().size })
+    }
+
+    /** Back from deep screens walks back one step at a time to Home, never past it or out of the app early. */
+    @Test fun backWalksHomeFromDeepScreens() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitTag("home")
+        for (r in listOf("vault", "category/BANKING", "add", "import")) { app.pendingRoute.value = r; rule.waitUntil(10_000) { app.pendingRoute.value == null }; rule.waitForIdle() }
+        rule.waitText("Add from a file")
+        repeat(4) { systemBack() }
+        rule.waitTag("home")
+        scenario!!.onActivity { org.junit.Assert.assertFalse(it.isFinishing) }
+    }
 }
