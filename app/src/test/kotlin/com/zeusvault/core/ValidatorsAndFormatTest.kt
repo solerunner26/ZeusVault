@@ -122,4 +122,19 @@ class ValidatorsAndFormatTest {
         assertTrue(isDarkAt(LocalTime.NOON, auto.copy(mode = ThemeMode.DARK), false))
         assertFalse(isDarkAt(LocalTime.MIDNIGHT, auto.copy(mode = ThemeMode.LIGHT), true))
     }
+
+    @Test fun expiryAddsTheSlashAsYouType() {
+        var v = ""
+        for (ch in "1131") v = Fmt.expiryInput(v, v + ch)
+        assertEquals("11/31", v)
+        assertEquals("08/", Fmt.expiryInput("", "8"))
+        assertEquals("1", Fmt.expiryInput("", "1"))
+        assertEquals("11/", Fmt.expiryInput("1", "11"))
+        assertEquals("11", Fmt.expiryInput("11/", "11"))            // backspace over the slash
+        assertEquals("11/3", Fmt.expiryInput("11/31", "11/3"))
+        assertEquals("11/31", Fmt.expiryInput("", "11/2031"))       // pasted with a 4-digit year
+        assertEquals("08/29", Fmt.expiryInput("", "8/29"))
+        assertEquals("11/31", Fmt.expiryInput("11/31", "11/319"))   // no fifth digit
+        assertNull(Validators.validate(Check.MONTH_YEAR, Fmt.expiryInput("", "1131")))
+    }
 }

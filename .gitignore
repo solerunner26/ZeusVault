@@ -12,3 +12,8 @@
 *.keystore
 *.jks
 keystore.properties
+.env
+.env.*
+*.p12
+*.pem
+*.pepk

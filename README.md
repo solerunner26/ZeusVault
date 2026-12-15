@@ -17,11 +17,12 @@ permission** at all.
 | **Reminders** | Premiums, EMIs, card bills, maturities, locker rent, renewals, subscriptions, money due back, document expiry and your own reminders; notices 7 days ahead then daily, 6 PM on the due date, one overdue notice; Mark paid / Snooze from the notice, even while locked; auto-marked paid from a matching bank SMS; Pay on CRED, the bank's app or a UPI link; month calendar. |
 | **Planning** | Emergency action sheet, nominations with a **nominee check** (missing, self, minor without guardian, unknown person, stale), assets and liabilities with a **net worth trend**, monthly cash flow, annual review, change log. |
 | **Extras** | **Subscriptions tracker** (true monthly cost, trials ending, unused, spotted in your SMS), **money lent tracker** (part repayments, interest, overdue), wishlist and shopping list with share-from-shopping-apps. |
+| **Add from a file** | Share a screenshot (a Google Keep note, a photo of a card), a PDF or a Word (.docx) file, or a Keep note as text: it is read on the phone (on-device OCR, PDF text or page OCR, .docx unpacking) and cards, bank accounts, logins, UPI IDs and PAN/Aadhaar/passport/licence numbers are sorted into the right sections for you to review before saving. CVVs are dropped, duplicates are flagged, and you're reminded to delete the unencrypted original. |
 | **Documents** | In-app camera scanner with live edge detection and auto-capture, crop and perspective fix, filters, front/back pages, CVV found and covered automatically, on-device OCR to fill fields, expiry reminders; viewer behind fresh auth. |
 | **Reports and backup** | AES-256 password-locked PDFs (whole vault, a section, chosen records, expenses, wishlist, emergency sheet); encrypted `.uvault` backup locked by your recovery words or a backup password; CSV export behind a warning. |
 | **Widgets** | Upcoming dues (2×2, 4×2) and Spending this month (4×2, 4×3), amounts hidden by default, optional hiding while the phone is locked. |
 | **Look and feel** | Claymorphism with six colour themes (Violet & Peach, Ocean & Coral, Forest & Amber, Rose & Plum, Midnight & Gold, Graphite & Sky), each with day and night versions checked for WCAG contrast; automatic day/night by time of day; Nunito; press squish with haptics; animated amounts; staggered entrances; feature showcase splash; reorderable Vault sections; accessible labels and 48 dp touch targets throughout. |
-| **Feedback** | Snackbars with Undo (delete, mark paid), "Paid recently" with undo for SMS auto-matches, progress cards and system notifications for SMS import and long jobs, first-use hints, inline validation on every field, confirmations before anything destructive, a 30-day backup reminder, and a first-run prompt to keep reminders reliable on strict phone brands. |
+| **Feedback** | Buttons show a spinner and ignore double taps while saving; failures show a message with Retry instead of crashing; "Discard changes?" on Back from a half-filled form (gesture and arrow); pull down on Expenses to re-check recent bank SMS; badges on Home (overdue) and Expenses (to review); a friendly explanation before Android's notification prompt; notification channels and categories; card expiry gets its slash as you type (1131 → 11/31); layouts grow with large system text. Snackbars with Undo (delete, mark paid, budgets, rules, senders, custom reminders, cleared shopping items), "Paid recently" with undo for SMS auto-matches, progress cards and system notifications for SMS import and long jobs, first-use hints, inline validation on every field, confirmations before anything destructive, a 30-day backup reminder, and a first-run prompt to keep reminders reliable on strict phone brands. |
 
 ## Security design
 
@@ -35,6 +36,10 @@ permission** at all.
 - FLAG_SECURE on every screen, Android backup off, no internet permission, keyboard learning off,
   notifications without account or card numbers.
 - Optional decoy PIN that opens a separate vault with its own key and database.
+- Other apps can't deep-link into an unlocked vault: notification and widget links carry a per-install secret.
+- Rotation, dark mode and font-size changes are handled in place, so nothing typed is lost and no vault
+  data goes into saved-state bundles.
+- ML Kit's telemetry uploader is removed at build time; BouncyCastle is pinned to a current release.
 
 ## Requirements
 

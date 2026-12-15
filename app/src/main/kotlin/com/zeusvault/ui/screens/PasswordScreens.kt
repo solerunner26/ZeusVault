@@ -143,7 +143,7 @@ fun PasswordCheckScreen() {
     val nav = LocalNav.current
     val auth = LocalAuth.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var issues by remember { mutableStateOf<List<PasswordIssue>?>(null) }
     var checked by remember { mutableStateOf(0) }
     Screen("Password check", "On this phone only. No online breach check.", onBack = { nav.popBackStack() }) {
@@ -243,7 +243,7 @@ fun PasswordImportScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var done by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

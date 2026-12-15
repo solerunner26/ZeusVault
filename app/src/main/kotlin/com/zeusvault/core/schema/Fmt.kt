@@ -10,6 +10,24 @@ import java.util.Locale
 
 /** Formatting for amounts (INR, Indian digit grouping) and dates, kept pure for tests. */
 object Fmt {
+    /**
+     * Card expiry as you type: digits only, the slash added for you. "1131" -> "11/31", "8" -> "08/",
+     * a pasted "11/2031" -> "11/31". Deleting works: backspace over the slash removes it.
+     */
+    fun expiryInput(previous: String, typed: String): String {
+        Regex("""^\s*(\d{1,2})\s*[/-]\s*(\d{4}|\d{2})\s*$""").find(typed)?.let { m ->
+            return m.groupValues[1].padStart(2, '0') + "/" + m.groupValues[2].takeLast(2)
+        }
+        var d = typed.filter { it.isDigit() }.take(4)
+        if (d.length == 1 && d[0] in '2'..'9') d = "0$d"
+        val growing = typed.length > previous.length
+        return when {
+            d.length > 2 -> d.take(2) + "/" + d.drop(2)
+            d.length == 2 && growing -> "$d/"
+            else -> d
+        }
+    }
+
     private val dayMonthF = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val fullF = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     private val monthYearF = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)

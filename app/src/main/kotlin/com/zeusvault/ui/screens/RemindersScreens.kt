@@ -135,7 +135,7 @@ fun RemindersScreen() {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val haptics = rememberHaptics()
     val today = remember { LocalDate.now() }
     val dues by remember(s) { s.reminders.dues(today) }.collectAsStateWithLifecycle(null)
@@ -279,7 +279,7 @@ fun CustomReminderScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var title by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
     var amount by remember { mutableStateOf("") }
@@ -288,7 +288,9 @@ fun CustomReminderScreen() {
     var lead by remember { mutableStateOf("7") }
     var upi by remember { mutableStateOf("") }
     val custom by remember(s) { s.reminders.custom() }.collectAsStateWithLifecycle(emptyList())
-    Screen("Your own reminder", "Shows with your other dues", onBack = { nav.popBackStack() }, bottomPadding = false) {
+    val busy = com.zeusvault.ui.components.rememberBusy()
+    val dirty = com.zeusvault.ui.components.rememberDirty { listOf(title, date, amount, repeat, every, lead, upi) }
+    Screen("Your own reminder", "Shows with your other dues", onBack = { nav.popBackStack() }, bottomPadding = false, dirty = dirty) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -299,8 +301,8 @@ fun CustomReminderScreen() {
                     if (repeat == "Custom") ClayField("Every how many days", every, { every = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
                     ClayField("Remind days before", lead, { lead = it.filter(Char::isDigit).take(3) }, keyboard = KeyboardType.Number)
                     ClayField("Payee UPI ID (optional)", upi, { upi = it.trim() }, hint = "society@icici", error = com.zeusvault.core.schema.Validators.validate(com.zeusvault.core.schema.Check.UPI, upi))
-                    ClayButton("Save", Modifier.fillMaxWidth(), enabled = title.isNotBlank() && Fmt.date(date) != null) {
-                        scope.launch(Dispatchers.Main) {
+                    ClayButton("Save", Modifier.fillMaxWidth(), enabled = title.isNotBlank() && Fmt.date(date) != null, busy = busy.active) {
+                        busy.run {
                             s.reminders.putCustom(CustomReminderEntity(title = title.trim(), date = date, amountPaise = Fmt.parseMoney(amount)?.toPaise(), repeat = repeat.uppercase(),
                                 everyDays = every.toIntOrNull(), leadDays = lead.toIntOrNull() ?: 7, upiId = upi.ifBlank { null }))
                             app.refreshAll(); snacks.show("Reminder saved"); nav.popBackStack()
@@ -313,7 +315,10 @@ fun CustomReminderScreen() {
             item { SectionHeader("Your reminders", custom.size) }
             item {
                 ClayCard(Modifier.fillMaxWidth()) {
-                    custom.forEach { r -> RecordRow(r.title, "${Fmt.full(r.date)} · ${r.repeat.lowercase()}", icon = ZIcons.Bell) { IconAction(ZIcons.Trash, "Delete ${r.title}") { scope.launch(Dispatchers.Main) { s.reminders.deleteCustom(r.id); app.refreshAll() } } } }
+                    custom.forEach { r -> RecordRow(r.title, "${Fmt.full(r.date)} · ${r.repeat.lowercase()}", icon = ZIcons.Bell) { IconAction(ZIcons.Trash, "Delete ${r.title}") { scope.launch(Dispatchers.Main) {
+                        s.reminders.deleteCustom(r.id); app.refreshAll()
+                        snacks.undo("${r.title} deleted", onUndo = { s.reminders.putCustom(r); app.refreshAll() })
+                    } } } }
                 }
             }
         }

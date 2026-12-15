@@ -74,6 +74,7 @@ import com.zeusvault.ui.components.RecordRow
 import com.zeusvault.ui.components.Screen
 import com.zeusvault.ui.components.SectionHeader
 import com.zeusvault.ui.components.SkeletonRows
+import com.zeusvault.ui.components.rememberDirty
 import com.zeusvault.ui.components.SwitchRow
 import com.zeusvault.ui.components.Tone
 import com.zeusvault.ui.components.ZIcons
@@ -88,6 +89,9 @@ import java.time.ZoneId
 @Composable
 fun ExpensesScreen() {
     val s = LocalSession.current
+    val app = LocalApp.current
+    val snacks = LocalSnacks.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val nav = LocalNav.current
     val c = Clay.colors
     var ym by remember { mutableStateOf(YearMonth.now()) }
@@ -100,8 +104,15 @@ fun ExpensesScreen() {
     var reviewOnly by remember { mutableStateOf(false) }
     val list = month
     Box(Modifier.fillMaxSize()) {
+        // Pull down: read the last 3 days of bank SMS again, in case the phone missed one while asleep.
         Screen("Expenses", "Logged from your bank SMS", actions = {
             IconAction(ZIcons.Plus, "Add an expense") { nav.navigate("expense/0") }
+        }, onRefresh = {
+            val readSms = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!readSms) snacks.show("Turn on SMS reading in SMS and import to check for new spends")
+            else runCatching { com.zeusvault.sms.SmsImporter.import(app, days = 3) { } }
+                .onSuccess { n -> snacks.show(if (n > 0) "${com.zeusvault.ui.components.plural(n, "new spend")} found" else "Up to date") }
+                .onFailure { snacks.error("Couldn't read your SMS just now") }
         }) {
             item { com.zeusvault.ui.components.MonthSwitcher(Fmt.monthYear(ym), { ym = ym.minusMonths(1) }, if (ym < YearMonth.now()) ({ ym = ym.plusMonths(1) }) else null) }
             if (list == null) { item { SkeletonRows() }; return@Screen }
@@ -234,7 +245,7 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var existing by remember { mutableStateOf<ExpenseEntity?>(null) }
     var amount by remember { mutableStateOf("") }
     var payee by remember { mutableStateOf("") }
@@ -257,7 +268,10 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
         }
     }
     val e = existing
-    Screen(if (id == 0L) when (mode) { "cash" -> "Add a cash spend"; "cash_in" -> "Cash received"; else -> "Add an expense" } else payee.ifBlank { "Expense" }, e?.let { "From ${if (it.source == "SMS") "SMS" else it.source.lowercase()} · ${Brands.byKey(it.bankKey)?.name ?: it.sourceLabel()}" } ?: "Cash or any manual spend", onBack = { nav.popBackStack() }, bottomPadding = false) {
+    val busy = com.zeusvault.ui.components.rememberBusy()
+    val haptics = com.zeusvault.ui.theme.rememberHaptics()
+    val dirty = rememberDirty(id == 0L || existing != null) { listOf(amount, payee, category, method, direction, date, note, transfer, accountId, parts.toList()) }
+    Screen(if (id == 0L) when (mode) { "cash" -> "Add a cash spend"; "cash_in" -> "Cash received"; else -> "Add an expense" } else payee.ifBlank { "Expense" }, e?.let { "From ${if (it.source == "SMS") "SMS" else it.source.lowercase()} · ${Brands.byKey(it.bankKey)?.name ?: it.sourceLabel()}" } ?: "Cash or any manual spend", onBack = { nav.popBackStack() }, bottomPadding = false, dirty = dirty) {
         if (e?.needsReview == true) item { Pill("The parser was unsure about this one. Check and save.", peach = true) }
         item {
             ClayCard(Modifier.fillMaxWidth()) {
@@ -314,12 +328,12 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClayButton("Save", Modifier.fillMaxWidth().testTag("save_expense")) {
+                ClayButton("Save", Modifier.fillMaxWidth().testTag("save_expense"), busy = busy.active) {
                     showErrors = true
                     val amt = Fmt.parseMoney(amount)
                     val d = Fmt.date(date)
-                    if (amt == null || amt.signum() <= 0 || payee.isBlank() || d == null) return@ClayButton
-                    scope.launch(Dispatchers.Main) {
+                    if (amt == null || amt.signum() <= 0 || payee.isBlank() || d == null) { haptics(com.zeusvault.ui.theme.Haptic.ERROR); return@ClayButton }
+                    busy.run {
                         val acct = accountId?.let { id -> accounts.firstOrNull { it.id == id } }
                         val acctBank = acct?.let { com.zeusvault.core.brand.Brands.match(it[it.type.brandKey ?: "bank"])?.key }
                         val acctLast4 = acct?.let { it["last4"] ?: it["account_no"]?.takeLast(4) }
@@ -352,10 +366,11 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BudgetsScreen() {
+    val snacks = LocalSnacks.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val ym = remember { YearMonth.now() }
     val budgets by remember(s) { s.expenses.budgets() }.collectAsStateWithLifecycle(emptyList())
     val month by remember(s) { s.expenses.month(ym) }.collectAsStateWithLifecycle(emptyList())
@@ -424,7 +439,11 @@ fun BudgetsScreen() {
                                 val l = Fmt.parseMoney(limit) ?: return@ClayButton
                                 scope.launch(Dispatchers.Main) { s.expenses.putBudget(BudgetEntity(cat, l.toPaise(), a1.toIntOrNull() ?: 80, a2.toIntOrNull() ?: 100, rollover)); editing = null }
                             }
-                            if (budgets.any { it.category == cat }) ClayButton("Remove", peach = true) { scope.launch(Dispatchers.Main) { s.expenses.removeBudget(cat); editing = null } }
+                            if (budgets.any { it.category == cat }) ClayButton("Remove", peach = true) { scope.launch(Dispatchers.Main) {
+                                val old = budgets.firstOrNull { it.category == cat }
+                                s.expenses.removeBudget(cat); editing = null
+                                if (old != null) snacks.undo("$cat budget removed", onUndo = { s.expenses.putBudget(old) })
+                            } }
                         }
                     }
                 }
@@ -436,9 +455,10 @@ fun BudgetsScreen() {
 /** Rules learned from corrections ("RAJU KIRANA to Groceries"); editable here. */
 @Composable
 fun PayeeRulesScreen() {
+    val snacks = LocalSnacks.current
     val s = LocalSession.current
     val nav = LocalNav.current
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val rules by remember(s) { s.expenses.rules() }.collectAsStateWithLifecycle(emptyList())
     Screen("Payee rules", "Learned from your corrections", onBack = { nav.popBackStack() }) {
         if (rules.isEmpty()) item { EmptyState(ZIcons.Wand, "No rules yet", "Change an expense's category or payee and the app remembers it for that payee.") }
@@ -446,7 +466,10 @@ fun PayeeRulesScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 rules.forEach { r ->
                     RecordRow(r.displayName ?: r.payeeKey, listOfNotNull(r.category?.let { "→ $it" }, if (r.isTransfer) "transfer" else null).joinToString(" · "), brand = r.displayName ?: r.payeeKey) {
-                        IconAction(ZIcons.Trash, "Delete rule") { scope.launch(Dispatchers.Main) { s.expenses.deleteRule(r.payeeKey) } }
+                        IconAction(ZIcons.Trash, "Delete rule for ${r.displayName ?: r.payeeKey}") { scope.launch(Dispatchers.Main) {
+                            s.expenses.deleteRule(r.payeeKey)
+                            snacks.undo("Rule for ${r.displayName ?: r.payeeKey} removed", onUndo = { s.db.payeeRules().put(r) })
+                        } }
                     }
                 }
             }
@@ -463,7 +486,7 @@ fun SmsSetupScreen() {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     var progress by remember { mutableStateOf<SmsImporter.Progress?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -525,7 +548,10 @@ fun SmsSetupScreen() {
                     val core = SmsIntake.core(sender)
                     scope.launch(Dispatchers.Main) { app.settings.update { it.copy(extraSenders = it.extraSenders + core) }; sender = ""; snacks.show("$core added") }
                 }
-                settings?.extraSenders?.forEach { x -> RecordRow(x, "Added by you", icon = ZIcons.Mail) { IconAction(ZIcons.Trash, "Remove $x") { scope.launch(Dispatchers.Main) { app.settings.update { it.copy(extraSenders = it.extraSenders - x) } } } } }
+                settings?.extraSenders?.forEach { x -> RecordRow(x, "Added by you", icon = ZIcons.Mail) { IconAction(ZIcons.Trash, "Remove $x") { scope.launch(Dispatchers.Main) {
+                    app.settings.update { it.copy(extraSenders = it.extraSenders - x) }
+                    snacks.undo("$x removed", onUndo = { app.settings.update { it.copy(extraSenders = it.extraSenders + x) } })
+                } } } }
             }
         }
     }

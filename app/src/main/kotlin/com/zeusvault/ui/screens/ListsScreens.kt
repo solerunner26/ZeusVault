@@ -75,10 +75,11 @@ import java.time.ZoneId
 
 @Composable
 fun ListsScreen() {
+    val snacks = LocalSnacks.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val wishes by remember(s) { s.lists.wishes() }.collectAsStateWithLifecycle(null)
     val shop by remember(s) { s.lists.shop() }.collectAsStateWithLifecycle(emptyList())
     var tab by remember { mutableStateOf("Wishlist") }
@@ -143,7 +144,11 @@ fun ListsScreen() {
                         }
                     }
                 }
-                if (shop.any { it.done }) item { ClayButton("Clear ticked", secondary = true) { scope.launch(Dispatchers.Main) { s.lists.clearTicked() } } }
+                if (shop.any { it.done }) item { ClayButton("Clear ticked", secondary = true) { scope.launch(Dispatchers.Main) {
+                    val ticked = shop.filter { it.done }
+                    s.lists.clearTicked()
+                    snacks.undo("${com.zeusvault.ui.components.plural(ticked.size, "item")} cleared", onUndo = { ticked.forEach { s.lists.putShop(it) } })
+                } } }
             }
         }
         if (tab == "Wishlist") Fab("Add a wishlist item", { nav.navigate("wish_new") }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 30.dp))
@@ -158,7 +163,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var item by remember { mutableStateOf<WishItemEntity?>(null) }
     var name by remember { mutableStateOf(sharedName?.takeIf { it.isNotBlank() } ?: "") }
     val links = remember { mutableStateListOf<String>().apply { sharedLink?.takeIf { it.isNotBlank() }?.let { add(it) } } }
@@ -184,7 +189,9 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
         } else if (name.isBlank() && links.isNotEmpty()) Wishlist.nameFromLink(links.first())?.let { name = it }
     }
     val w = item
-    Screen(if (id == 0L) "Add to wishlist" else name, if (w?.status == "BOUGHT") "Bought" else "Waiting", onBack = { nav.popBackStack() }, bottomPadding = false) {
+    val busy = com.zeusvault.ui.components.rememberBusy()
+    val dirty = com.zeusvault.ui.components.rememberDirty(id == 0L || item != null) { listOf(name, links.toList(), newLink, seen, target, priority, plannedFor, plannedDate, remindDays, notes, photoId) }
+    Screen(if (id == 0L) "Add to wishlist" else name, if (w?.status == "BOUGHT") "Bought" else "Waiting", onBack = { nav.popBackStack() }, bottomPadding = false, dirty = dirty) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,8 +234,8 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClayButton("Save", Modifier.fillMaxWidth().testTag("save_wish"), enabled = name.isNotBlank()) {
-                    scope.launch(Dispatchers.Main) {
+                ClayButton("Save", Modifier.fillMaxWidth().testTag("save_wish"), enabled = name.isNotBlank(), busy = busy.active) {
+                    busy.run {
                         s.lists.putWish((w ?: WishItemEntity(name = name, createdAt = System.currentTimeMillis())).copy(
                             name = name.trim(), linksJson = JSONArray(links.toList()).toString(),
                             priceSeenPaise = Fmt.parseMoney(seen)?.toPaise(), priceSeenDate = if (Fmt.parseMoney(seen)?.toPaise() != w?.priceSeenPaise) LocalDate.now().toString() else w?.priceSeenDate,
@@ -384,7 +391,7 @@ private fun WishPhoto(attachmentId: Long?, onChange: (Long?) -> Unit) {
     val app = LocalApp.current
     val s = LocalSession.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var bmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(attachmentId) {
         bmp = attachmentId?.let { id -> s.db.attachments().get(id)?.let { a -> runCatching { s.files.read(a.fileName).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() } }

@@ -108,7 +108,7 @@ fun MeScreen() {
     var photo by remember { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(records) { photo = app.ambient.read().photo }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val snacks = LocalSnacks.current
     fun savePhoto(jpeg: ByteArray) = scope.launch(Dispatchers.Main) {
         val p = profile ?: return@launch
@@ -173,7 +173,7 @@ fun AppearanceScreen() {
     val app = LocalApp.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     val a = settings?.appearance ?: return
     fun set(f: (com.zeusvault.ui.theme.AppearanceSettings) -> com.zeusvault.ui.theme.AppearanceSettings) = scope.launch(Dispatchers.Main) { app.settings.update { it.copy(appearance = f(it.appearance)) } }
@@ -268,7 +268,7 @@ fun SecurityScreen() {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     var bioOn by remember { mutableStateOf(app.keys.hasBiometric()) }
     var changing by remember { mutableStateOf(false) }
@@ -374,7 +374,7 @@ fun BackupScreen() {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     var method by remember { mutableStateOf(BackupFormat.Method.PHRASE) }
     var secret by remember { mutableStateOf("") }
@@ -492,7 +492,7 @@ fun NotificationsScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     val st = settings ?: return
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -534,7 +534,7 @@ fun DecoyScreen() {
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var has by remember { mutableStateOf(app.keys.hasDecoy()) }
     var decoyPin by remember { mutableStateOf("") }
     var mainPin by remember { mutableStateOf("") }
@@ -586,7 +586,7 @@ fun ReportsScreen() {
     val auth = LocalAuth.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var kind by remember { mutableStateOf(ReportKind.WHOLE) }
     var section by remember { mutableStateOf(Category.INSURANCE) }
     val chosen = remember { mutableStateListOf<Long>() }

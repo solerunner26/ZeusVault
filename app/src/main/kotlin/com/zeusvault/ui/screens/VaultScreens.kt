@@ -94,6 +94,7 @@ import com.zeusvault.ui.components.RecordRow
 import com.zeusvault.ui.components.Screen
 import com.zeusvault.ui.components.SectionHeader
 import com.zeusvault.ui.components.SkeletonRows
+import com.zeusvault.ui.components.rememberDirty
 import com.zeusvault.ui.components.SwitchRow
 import com.zeusvault.ui.components.Tone
 import com.zeusvault.ui.components.ZIcons
@@ -134,7 +135,7 @@ fun VaultScreen() {
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
     val orderPref by remember(s) { s.prefs.observe("vault_order") }.collectAsStateWithLifecycle(null)
     var reordering by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val wishes by remember(s) { s.lists.wishes() }.collectAsStateWithLifecycle(emptyList())
     val shop by remember(s) { s.lists.shop() }.collectAsStateWithLifecycle(emptyList())
     val list = records
@@ -321,6 +322,18 @@ fun AddPicker(cat: Category?) {
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
     val cats = if (cat != null) listOf(cat) else Category.entries
     Screen(if (cat != null) "Add to ${cat.title}" else "Add a record", "Pick what you want to save", onBack = { nav.popBackStack() }) {
+        item {
+            ClayCard(Modifier.fillMaxWidth().testTag("add_from_file"), tone = Tone.VIOLET_TINT, onClick = { nav.navigate("import") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBlob(ZIcons.Document, size = 44.dp, iconSize = 22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Add from a file", style = MaterialTheme.typography.titleMedium, color = Clay.colors.text)
+                        Text("A screenshot, PDF or Word file: cards, accounts, logins and IDs are filed for you", style = MaterialTheme.typography.bodySmall, color = Clay.colors.muted)
+                    }
+                }
+            }
+        }
         cats.forEach { c ->
             val types = Registry.inCategory(c)
             if (cat == null) item { SectionHeader(c.title) }
@@ -360,7 +373,7 @@ fun RecordDetail(id: Long) {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val haptics = rememberHaptics()
     val record by remember(s, id) { s.records.observe(id) }.collectAsStateWithLifecycle(null)
     val all by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
@@ -650,7 +663,7 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val haptics = rememberHaptics()
     val type = remember(typeId) { Registry.type(typeId) }
     val values = remember { mutableStateMapOf<String, String>() }
@@ -661,7 +674,6 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
     var more by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var storedSecrets by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var discard by remember { mutableStateOf(false) }
     var datePickerFor by remember { mutableStateOf<String?>(null) }
     val all by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
     val people = remember(all) { s.records.peopleOf(all) }
@@ -716,7 +728,9 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         return newId
     }
 
-    Screen(if (id == 0L) "Add ${type.title.lowercase()}" else "Edit ${type.title.lowercase()}", type.category.title, onBack = { discard = true }, bottomPadding = false) {
+    val busy = com.zeusvault.ui.components.rememberBusy()
+    val dirty = rememberDirty(loaded) { listOf(values.toMap(), secretValues.toMap(), common.toMap(), removedSecrets.toList()) }
+    Screen(if (id == 0L) "Add ${type.title.lowercase()}" else "Edit ${type.title.lowercase()}", type.category.title, onBack = { nav.popBackStack() }, bottomPadding = false, dirty = dirty) {
         if (!loaded) { item { SkeletonRows() }; return@Screen }
         if (typeId == "credit_card" || typeId == "debit_card") item {
             val num = secretValues["number"] ?: ""
@@ -758,11 +772,11 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClayButton("Save", Modifier.fillMaxWidth().testTag("save")) {
-                    scope.launch(Dispatchers.Main) { save()?.let { newId -> snacks.show("Saved"); nav.popBackStack(); if (id == 0L) nav.navigate("record/$newId") } }
+                ClayButton("Save", Modifier.fillMaxWidth().testTag("save"), busy = busy.active) {
+                    busy.run { save()?.let { newId -> snacks.show("Saved"); nav.popBackStack(); if (id == 0L) nav.navigate("record/$newId") } }
                 }
-                if (id == 0L && !type.single) ClayButton("Save and add another", Modifier.fillMaxWidth(), secondary = true) {
-                    scope.launch(Dispatchers.Main) { if (save() != null) { snacks.show("Saved"); values.clear(); secretValues.clear(); showErrors = false } }
+                if (id == 0L && !type.single) ClayButton("Save and add another", Modifier.fillMaxWidth(), secondary = true, enabled = !busy.active) {
+                    busy.run { if (save() != null) { snacks.show("Saved"); values.clear(); secretValues.clear(); showErrors = false } }
                 }
             }
         }
@@ -776,7 +790,6 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
             }) { Text("OK") }
         }) { DatePicker(state) }
     }
-    if (discard) ConfirmDialog("Discard changes?", "What you typed on this screen will be lost.", "Discard", onConfirm = { discard = false; nav.popBackStack() }, onDismiss = { discard = false })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -882,8 +895,10 @@ private fun FieldEditor(
             }
         }
         else -> ClayField(
-            label, v, { values[f.key] = it }, error = errorFor(f), hint = f.hint,
+            label, v, { values[f.key] = if (f.type == FieldType.MONTH_YEAR) Fmt.expiryInput(v, it) else it }, error = errorFor(f),
+            hint = f.hint ?: if (f.type == FieldType.MONTH_YEAR) "MM/YY" else null,
             keyboard = when (f.type) {
+                FieldType.MONTH_YEAR -> KeyboardType.Number
                 FieldType.PHONE -> KeyboardType.Phone; FieldType.EMAIL -> KeyboardType.Email; FieldType.URL -> KeyboardType.Uri
                 FieldType.MONEY, FieldType.PERCENT, FieldType.NUMBER -> KeyboardType.Decimal; FieldType.DAY_OF_MONTH -> KeyboardType.Number
                 else -> if (f.check == com.zeusvault.core.schema.Check.AADHAAR || f.check == com.zeusvault.core.schema.Check.DIGITS || f.check == com.zeusvault.core.schema.Check.MICR) KeyboardType.Number else KeyboardType.Text
@@ -918,7 +933,7 @@ fun SearchScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<com.zeusvault.core.data.SearchHit>>(emptyList()) }
     var filter by remember { mutableStateOf("All") }

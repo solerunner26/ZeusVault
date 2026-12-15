@@ -123,6 +123,12 @@ ksp {
 }
 
 dependencies {
+    // pdfbox-android pulls BouncyCastle 1.72, which has published CVEs; use the current release.
+    constraints {
+        listOf("bcprov", "bcpkix", "bcutil").forEach { m ->
+            implementation("org.bouncycastle:$m-jdk15to18:1.87") { because("CVE-2024-29857, CVE-2024-30171, CVE-2024-30172, CVE-2024-34447 in 1.72") }
+        }
+    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.fragment.ktx)

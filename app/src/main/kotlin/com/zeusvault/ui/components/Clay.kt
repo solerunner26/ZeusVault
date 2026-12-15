@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -418,6 +419,7 @@ fun ClayButton(
     secondary: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    busy: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = Clay.colors
@@ -428,13 +430,17 @@ fun ClayButton(
     }
     Row(
         modifier.heightIn(min = 52.dp).widthIn(min = 120.dp).alpha(if (enabled) 1f else 0.5f)
-            .clayPress(enabled = enabled, onClick = onClick)
+            .clayPress(enabled = enabled && !busy, onClick = onClick)
+            .semantics { if (busy) stateDescription = "Working" }
             .clay(c, 18.dp, if (secondary) c.surface else c.violet5, brush, elevation = 0.7f)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(20.dp), tint = if (secondary) c.violet5 else Color.White); Spacer(Modifier.width(8.dp)) }
+        if (busy) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = if (secondary) c.violet5 else Color.White, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+        } else icon?.let { Icon(it, null, Modifier.size(20.dp), tint = if (secondary) c.violet5 else Color.White); Spacer(Modifier.width(8.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge, color = if (secondary) c.violet5 else Color.White, maxLines = 1)
     }
 }

@@ -34,6 +34,7 @@ data class Settings(
     val lastBackupAt: Long = 0,
     val hintsShown: Set<String> = emptySet(),
     val batteryPromptShown: Boolean = false,
+    val notifPromptShown: Boolean = false,
     val storeFullCardNumbers: Boolean = false,
     val includeUpiPins: Boolean = false,
     val pinLength: Int = 4,
@@ -60,6 +61,7 @@ class DeviceSettings(private val context: Context) {
         val lastBackup = longPreferencesKey("last_backup")
         val hints = stringSetPreferencesKey("hints")
         val battery = booleanPreferencesKey("battery_prompt")
+        val notif = booleanPreferencesKey("notif_prompt")
         val fullCard = booleanPreferencesKey("full_card")
         val upiPins = booleanPreferencesKey("upi_pins")
         val pinLength = intPreferencesKey("pin_length")
@@ -92,6 +94,7 @@ class DeviceSettings(private val context: Context) {
         lastBackupAt = p[K.lastBackup] ?: 0,
         hintsShown = p[K.hints] ?: emptySet(),
         batteryPromptShown = p[K.battery] ?: false,
+        notifPromptShown = p[K.notif] ?: false,
         storeFullCardNumbers = p[K.fullCard] ?: false,
         includeUpiPins = p[K.upiPins] ?: false,
         pinLength = p[K.pinLength] ?: 4,
@@ -123,6 +126,7 @@ class DeviceSettings(private val context: Context) {
             p[K.lastBackup] = n.lastBackupAt
             p[K.hints] = n.hintsShown
             p[K.battery] = n.batteryPromptShown
+            p[K.notif] = n.notifPromptShown
             p[K.fullCard] = n.storeFullCardNumbers
             p[K.upiPins] = n.includeUpiPins
             p[K.pinLength] = n.pinLength

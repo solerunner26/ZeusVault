@@ -95,6 +95,9 @@ class AppContainer(
 
     /** Where to go after unlocking (a widget, a notice or the share sheet sent us). */
     val pendingRoute = MutableStateFlow<String?>(null)
+    /** A file or note shared into Zeus Vault, read after unlock by the import screen. Memory only. */
+    val pendingImport = MutableStateFlow<android.net.Uri?>(null)
+    val pendingImportText = MutableStateFlow<String?>(null)
 
     /** Hooks for parts that live outside core (alarms, widgets); set by the app. */
     var onVaultChanged: (suspend (AppContainer) -> Unit)? = null

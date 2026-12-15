@@ -28,7 +28,7 @@ object SampleFamily {
         "category/LOANS" to "16_loans", "category/PROPERTY" to "17_property", "category/CONTACTS" to "18_contacts", "category/PLANNING" to "19_planning",
         "record/${ids["sbi"]}" to "20_bank_detail", "record/${ids["rbl"]}" to "21_card_detail", "record/${ids["lic"]}" to "22_policy_detail",
         "record/${ids["login"]}" to "23_login_detail", "record/${ids["meera"]}" to "24_family_detail", "record/${ids["lent"]}" to "25_lent_detail",
-        "edit/credit_card/0" to "26_add_card", "edit/bank_account/0" to "27_add_bank", "edit/login/0" to "28_add_login", "add" to "29_add_picker",
+        "edit/credit_card/0" to "26_add_card", "edit/bank_account/0" to "27_add_bank", "edit/login/0" to "28_add_login", "add" to "29_add_picker", "import" to "29b_import",
         "reminders" to "30_reminders", "calendar" to "31_calendar", "budgets" to "32_budgets", "expense/1" to "33_expense_edit",
         "expense/0?mode=cash" to "34_cash_spend", "sms" to "35_sms", "expense_rules" to "36_rules", "reminder_new" to "37_custom_reminder",
         "planning/emergency" to "40_emergency", "planning/nominations" to "41_nominations", "planning/assets" to "42_assets",

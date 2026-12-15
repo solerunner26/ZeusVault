@@ -83,7 +83,7 @@ fun EmergencyScreen() {
     val nav = LocalNav.current
     val auth = LocalAuth.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
     var pw by remember { mutableStateOf<String?>(null) }
     val list = records
@@ -195,7 +195,7 @@ fun AssetsScreen() {
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
     val snaps by remember(s) { s.planning.snapshots() }.collectAsStateWithLifecycle(emptyList())
     var open by remember { mutableStateOf<String?>(null) }
@@ -290,7 +290,7 @@ fun AnnualReviewScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val year = remember { LocalDate.now().year }
     val review by remember(s) { s.planning.review(year) }.collectAsStateWithLifecycle(null)
     val checks = remember(review) { review?.checksJson?.let { j -> JSONArray(j).let { a -> List(10) { a.optBoolean(it) } } } ?: List(10) { false } }
@@ -351,7 +351,7 @@ fun ChangeLogScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val log by remember(s) { s.planning.changeLog() }.collectAsStateWithLifecycle(null)
     var editing by remember { mutableStateOf<ChangeLogEntity?>(null) }
     Screen("Change log", "Every add, edit and delete", onBack = { nav.popBackStack() }) {
@@ -398,7 +398,7 @@ fun CashFlowScreen() {
     val nav = LocalNav.current
     val snacks = LocalSnacks.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     var ym by remember { mutableStateOf(YearMonth.now()) }
     val stored by remember(s, ym) { s.planning.cashFlow(ym) }.collectAsStateWithLifecycle(null)
     val budgets by remember(s) { s.expenses.budgets() }.collectAsStateWithLifecycle(emptyList())

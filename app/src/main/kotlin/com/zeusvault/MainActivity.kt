@@ -41,7 +41,7 @@ import com.zeusvault.ui.theme.ZeusTheme
 
 class MainActivity : FragmentActivity() {
     companion object {
-        const val EXTRA_ROUTE = "route"
+        const val EXTRA_ROUTE = com.zeusvault.core.session.RouteGate.EXTRA_ROUTE
     }
 
     private val app get() = (application as ZeusApp).container
@@ -78,10 +78,23 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        intent.getStringExtra(EXTRA_ROUTE)?.let { app.pendingRoute.value = it }
+        com.zeusvault.core.session.RouteGate.accept(this, intent)?.let { app.pendingRoute.value = it }
+        // A screenshot, PDF or Word file shared in: read and filed after unlock.
+        if (intent.action == Intent.ACTION_SEND && intent.type != null && intent.type != "text/plain") {
+            val uri = runCatching { androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java) }.getOrNull() ?: return
+            app.pendingImport.value = uri
+            app.pendingRoute.value = "import"
+            return
+        }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             // Sharing unlocks the app first, as any entry into the vault does.
             val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            // A note with a card, account, login or ID (shared from Google Keep, say) is filed; a product link goes to the wishlist.
+            if (com.zeusvault.core.importer.DocumentReader.read(text).found.isNotEmpty()) {
+                app.pendingImportText.value = text
+                app.pendingRoute.value = "import"
+                return
+            }
             val (name, link) = Wishlist.parseShared(text)
             app.pendingRoute.value = "wish_new?name=${com.zeusvault.ui.NavArgs.arg(name ?: "")}&link=${com.zeusvault.ui.NavArgs.arg(link ?: "")}"
         }

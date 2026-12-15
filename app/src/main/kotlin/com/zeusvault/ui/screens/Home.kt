@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,7 +77,7 @@ fun HomeScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
-    val scope = rememberCoroutineScope()
+    val scope = com.zeusvault.ui.components.rememberSafeScope()
     val snacks = com.zeusvault.ui.components.LocalSnacks.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val today = remember { LocalDate.now() }
@@ -90,6 +92,11 @@ fun HomeScreen() {
     val trendPoints = snapshots.takeLast(12).map { (it.assetsPaise - it.liabilitiesPaise).toFloat() }
     val hide = hideFlow == "1"
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    var notifAllowed by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        notifAllowed = ok
+        if (ok) snacks.show("Reminders are on")
+    }
     var photo by remember { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(records) { photo = app.ambient.read().photo }
 
@@ -155,8 +162,9 @@ fun HomeScreen() {
             }
         }
         item {
-            Row(Modifier.appear(1), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ClayCard(Modifier.weight(1f).height(244.dp).testTag("dues_tile"), tone = Tone.PEACH, onClick = { nav.navigate("reminders") }) {
+            // Tiles grow with large text (Accessibility font size) instead of clipping; both columns stay level.
+            Row(Modifier.appear(1).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ClayCard(Modifier.weight(1f).heightIn(min = 244.dp).fillMaxHeight().testTag("dues_tile"), tone = Tone.PEACH, onClick = { nav.navigate("reminders") }) {
                     Text("Upcoming dues", style = MaterialTheme.typography.titleSmall, color = c.peachInk)
                     Column(Modifier.weight(1f).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (open.isEmpty()) Text("All dues paid", style = MaterialTheme.typography.bodyMedium, color = c.muted)
@@ -174,8 +182,8 @@ fun HomeScreen() {
                     Text(money(dueMonth, hide), style = MaterialTheme.typography.titleLarge.tabular, color = c.text)
                     Text("due this month", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ClayCard(Modifier.fillMaxWidth().height(115.dp), onClick = { nav.navigate("expenses") }) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.navigate("expenses") }) {
                         Text("Spent in ${ym.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.titleSmall, color = c.muted)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(money(spent, hide), style = MaterialTheme.typography.headlineSmall.tabular, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
@@ -183,14 +191,14 @@ fun HomeScreen() {
                         }
                         if (budgetTotal.signum() > 0) Text("${(spent.toFloat() * 100 / budgetTotal.toFloat()).toInt()}% of budget", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
-                    ClayCard(Modifier.fillMaxWidth().height(115.dp), onClick = { nav.navigate("expenses") }) {
+                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.navigate("expenses") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconBlob(ZIcons.Warning, peach = true, size = 36.dp, iconSize = 18.dp)
                             Spacer(Modifier.width(10.dp))
                             Text("$review", style = MaterialTheme.typography.headlineMedium, color = c.text)
                         }
                         Text("To review", style = MaterialTheme.typography.titleSmall, color = c.text)
-                        Text("SMS the app was unsure of", style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
+                        Text("Bank SMS to check", style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 2)
                     }
                 }
             }
@@ -221,7 +229,26 @@ fun HomeScreen() {
                 }
             }
         }
-        settings?.let { st -> if (!st.batteryPromptShown && !ReliableReminders.ignoring(context)) item {
+        settings?.let { st -> if (!st.notifPromptShown && !notifAllowed) item {
+            // Explain first, in our own words; Android's permission prompt comes only after "Turn on".
+            ClayCard(Modifier.fillMaxWidth().testTag("notif_card"), tone = Tone.VIOLET_TINT) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBlob(ZIcons.Bell, size = 40.dp, iconSize = 20.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Get a nudge before things are due", style = MaterialTheme.typography.titleMedium, color = c.text)
+                }
+                Text("Zeus Vault tells you 7 days before a premium, EMI, card bill or renewal, and again on the day. Notices never show account or card numbers.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClayButton("Turn on") {
+                        scope.launch(Dispatchers.Main) { app.settings.update { it.copy(notifPromptShown = true) } }
+                        if (android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    ClayButton("Not now", secondary = true) { scope.launch(Dispatchers.Main) { app.settings.update { it.copy(notifPromptShown = true) } } }
+                }
+            }
+        } }
+        settings?.let { st -> if ((st.notifPromptShown || notifAllowed) && !st.batteryPromptShown && !ReliableReminders.ignoring(context)) item {
             ClayCard(Modifier.fillMaxWidth().testTag("battery_card"), tone = Tone.VIOLET_TINT) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBlob(ZIcons.Bell, size = 40.dp, iconSize = 20.dp)

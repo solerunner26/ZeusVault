@@ -29,6 +29,12 @@ fun MainNav() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val pending by app.pendingRoute.collectAsStateWithLifecycle()
+    // Tab badges: overdue dues on Home, SMS expenses the parser wasn't sure about on Expenses.
+    val session = LocalSession.current
+    val overdue by androidx.compose.runtime.remember(session) { session.reminders.dues(java.time.LocalDate.now()) }
+        .collectAsStateWithLifecycle(emptyList())
+    val toReview by androidx.compose.runtime.remember(session) { session.expenses.needsReview() }.collectAsStateWithLifecycle(emptyList())
+    val badges = mapOf("home" to overdue.count { it.status == com.zeusvault.core.domain.DueStatus.OVERDUE }, "expenses" to toReview.size)
 
     // A widget, a notice or the share sheet asked for a screen: go there once unlocked.
     LaunchedEffect(pending) {
@@ -56,6 +62,7 @@ fun MainNav() {
                 composable("category/{cat}") { CategoryScreen(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
                 composable("add/{cat}") { AddPicker(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
                 composable("add") { AddPicker(null) }
+                composable("import") { com.zeusvault.ui.screens.ImportScreen() }
                 composable("record/{id}", listOf(navArgument("id") { type = NavType.LongType })) { RecordDetail(it.arguments!!.getLong("id")) }
                 composable(
                     "edit/{type}/{id}?prefill={prefill}",
@@ -108,9 +115,9 @@ fun MainNav() {
                 composable("viewer/{id}", listOf(navArgument("id") { type = NavType.LongType })) { ViewerScreen(it.arguments!!.getLong("id")) }
             }
             if (route in Tabs.map { it.route }) {
-                BottomNav(route, onSelect = { r ->
+                BottomNav(route, badges = badges, onSelect = { r ->
                     nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
-                }, Modifier.align(Alignment.BottomCenter))
+                }, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }

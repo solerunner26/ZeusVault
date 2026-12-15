@@ -23,12 +23,14 @@ object Notifier {
     const val CH_DUES = "dues"
     const val CH_BUDGET = "budgets"
     const val CH_INFO = "info"
+    const val CH_PROGRESS = "progress"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CH_DUES, "Due dates", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Premiums, EMIs, card bills and renewals" })
         nm.createNotificationChannel(NotificationChannel(CH_BUDGET, "Budget heads-ups", NotificationManager.IMPORTANCE_LOW).apply { description = "Quiet notices at 80% and 100% of a budget" })
         nm.createNotificationChannel(NotificationChannel(CH_INFO, "Confirmations", NotificationManager.IMPORTANCE_LOW).apply { description = "Marked paid from your bank SMS, backups" })
+        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, "Long tasks", NotificationManager.IMPORTANCE_LOW).apply { description = "Progress while importing SMS or making a backup or PDF"; setShowBadge(false) })
     }
 
     private fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||
@@ -37,8 +39,8 @@ object Notifier {
     fun openIntent(context: Context, route: String, code: Int): PendingIntent {
         val i = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(MainActivity.EXTRA_ROUTE, route)
         }
+        RouteGate.sign(context, i, route)
         return PendingIntent.getActivity(context, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -59,7 +61,7 @@ object Notifier {
             append(if (overdue) "Moved to Overdue on Home." else "Pay by ${Fmt.dayMonth(d.date)}.")
             if (showAmounts && d.amountPaise != null) append(" ${Fmt.money(java.math.BigDecimal.valueOf(d.amountPaise, 2))}.") else append(" Unlock to see the amount.")
         }
-        val n = NotificationCompat.Builder(context, CH_DUES)
+        val n = NotificationCompat.Builder(context, CH_DUES).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle(text)
             .setContentText(body)
@@ -74,7 +76,7 @@ object Notifier {
 
     fun budget(context: Context, category: String, percent: Int, daysLeft: Int) {
         if (!allowed(context)) return
-        val n = NotificationCompat.Builder(context, CH_BUDGET)
+        val n = NotificationCompat.Builder(context, CH_BUDGET).setCategory(NotificationCompat.CATEGORY_STATUS)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle("$category is at $percent% of its budget")
             .setContentText("$daysLeft days left this month. A gentle heads-up, nothing is blocked.")
@@ -86,7 +88,7 @@ object Notifier {
 
     fun markedPaidFromSms(context: Context, title: String) {
         if (!allowed(context)) return
-        val n = NotificationCompat.Builder(context, CH_INFO)
+        val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle("Marked paid from your bank SMS")
             .setContentText("$title. Open Reminders to undo.")
@@ -98,7 +100,7 @@ object Notifier {
 
     fun simple(context: Context, title: String, text: String, route: String = "home") {
         if (!allowed(context)) return
-        val n = NotificationCompat.Builder(context, CH_INFO)
+        val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle(title)
             .setContentText(text)
@@ -111,7 +113,7 @@ object Notifier {
     /** An ongoing notice with a progress bar for long jobs (SMS import, backup, PDF). */
     fun progress(context: Context, id: Int, title: String, done: Int, total: Int, text: String) {
         if (!allowed(context)) return
-        val n = NotificationCompat.Builder(context, CH_INFO)
+        val n = NotificationCompat.Builder(context, CH_PROGRESS).setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle(title)
             .setContentText(text)
@@ -126,7 +128,7 @@ object Notifier {
     /** Replaces a progress notice with a quiet "done" one. */
     fun done(context: Context, id: Int, title: String, text: String, route: String) {
         if (!allowed(context)) return
-        val n = NotificationCompat.Builder(context, CH_INFO)
+        val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
             .setSmallIcon(R.drawable.ic_stat_vault)
             .setContentTitle(title)
             .setContentText(text)

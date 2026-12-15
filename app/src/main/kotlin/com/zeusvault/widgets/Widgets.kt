@@ -97,7 +97,7 @@ object Widgets {
 
     /** Tapping a widget opens Zeus Vault behind the lock, then goes straight to the screen. */
     internal fun open(context: Context, route: String) = actionStartActivity(
-        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        com.zeusvault.core.session.RouteGate.sign(context, Intent(context, MainActivity::class.java), route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 
     internal fun amount(paise: Long?, show: Boolean) = when {
