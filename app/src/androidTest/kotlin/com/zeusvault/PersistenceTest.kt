@@ -28,7 +28,7 @@ class PersistenceTest {
     private val app: AppContainer get() = ApplicationProvider.getApplicationContext<ZeusApp>().container
     private fun step() = InstrumentationRegistry.getArguments().getString("zv.persist")
 
-    @Test fun seed() = runBlocking {
+    @Test fun seed(): Unit = runBlocking {
         assumeTrue(step() == "seed")
         app.wipeEverything()
         app.settings.update { it.copy(showcaseSeen = true) }
@@ -43,7 +43,7 @@ class PersistenceTest {
         s.files.write("persist_check", "attachment bytes".toByteArray())
     }
 
-    @Test fun verify() = runBlocking {
+    @Test fun verify(): Unit = runBlocking {
         assumeTrue(step() == "verify")
         // A new process: the key lives only in memory, so the vault starts locked.
         assertNull(app.session.value)

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ActivityScenario
@@ -41,7 +43,7 @@ class LifecycleTest {
     private val app: AppContainer get() = ApplicationProvider.getApplicationContext<ZeusApp>().container
     private var scenario: ActivityScenario<MainActivity>? = null
 
-    @Before fun ready() = runBlocking {
+    @Before fun ready(): Unit = runBlocking {
         app.wipeEverything()
         app.settings.update { it.copy(showcaseSeen = true, autoLockSeconds = 300, notifPromptShown = true, batteryPromptShown = true) }
         app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", null)
@@ -55,7 +57,18 @@ class LifecycleTest {
 
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
     private fun ComposeTestRule.waitTag(tag: String) = waitUntil(20_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-    private fun ComposeTestRule.waitText(t: String) = waitUntil(20_000) { onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun ComposeTestRule.waitText(t: String) = try {
+        waitUntil(20_000) { onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: Throwable) {
+        runCatching { android.util.Log.e("LifecycleTest", "SCREEN waiting for $t: " + onRoot().printToString(40).replace('\n', '|')) }
+        throw e
+    }
+    private fun ComposeTestRule.seeText(t: String) = try {
+        onAllNodesWithTag("screen_list").onFirst().performScrollToNode(hasText(t, substring = true))
+    } catch (e: Throwable) {
+        runCatching { android.util.Log.e("LifecycleTest", "SCREEN looking for $t: " + onRoot().printToString(40).replace('\n', '|')) }
+        throw e
+    }
     private fun ComposeTestRule.gone(t: String) = waitUntil(20_000) { onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isEmpty() }
 
     private fun openExpenseForm() {
@@ -65,12 +78,23 @@ class LifecycleTest {
         rule.waitTag("amount")
     }
 
-    private fun systemBack() = scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    private fun systemBack() { rule.waitForIdle(); scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
+
+    @Test fun headerArrowAsksBeforeThrowingAwayTyping() {
+        openExpenseForm()
+        rule.onNodeWithTag("payee").performTextInput("Blinkit")
+        rule.waitForIdle()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Back")).tap()
+        rule.waitText("Discard changes?")
+    }
 
     @Test fun typingSurvivesRotationAndDarkMode() {
         openExpenseForm()
         rule.onNodeWithTag("amount").performTextInput("1505")
         rule.onNodeWithTag("payee").performTextInput("Blinkit")
+        rule.waitForIdle()
+        rule.seeText("Blinkit")
+        val sessionBefore = app.session.value
         var before: MainActivity? = null
         scenario!!.onActivity { before = it; it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -78,12 +102,13 @@ class LifecycleTest {
         rule.waitForIdle()
         // Same activity (no recreation), and what was typed is still there.
         scenario!!.onActivity { assertSame(before, it) }
-        rule.onNodeWithText("Blinkit", substring = true).assertExists()
+        android.util.Log.e("LifecycleTest", "session same=${app.session.value === sessionBefore} null=${app.session.value == null}")
+        rule.seeText("Blinkit")
         scenario!!.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         Thread.sleep(1500)
         rule.waitForIdle()
         scenario!!.onActivity { assertSame(before, it) }
-        rule.onNodeWithText("Blinkit", substring = true).assertExists()
+        rule.seeText("Blinkit")
     }
 
     @Test fun backAsksBeforeThrowingAwayTyping() {
@@ -112,12 +137,10 @@ class LifecycleTest {
         rule.onNodeWithTag("amount").performTextInput("250")
         rule.onNodeWithTag("payee").performTextInput("Swiggy")
         rule.onAllNodesWithTag("screen_list").onFirst().performScrollToNode(hasTestTag("save_expense"))
-        val save = rule.onNodeWithTag("save_expense")
-        rule.runOnUiThread {
-            save.performSemanticsAction(SemanticsActions.OnClick)
-            save.performSemanticsAction(SemanticsActions.OnClick)
-        }
-        rule.waitTag("spent_card")
+        // Two taps in the same frame: the second must be ignored while the first save runs.
+        val click = rule.onNodeWithTag("save_expense").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnUiThread { click(); click() }
+        rule.waitTag("home")
         Thread.sleep(800)
         assertEquals(1, runBlocking { app.session.value!!.db.expenses().allOnce().size })
     }

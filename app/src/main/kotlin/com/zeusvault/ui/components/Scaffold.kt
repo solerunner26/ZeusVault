@@ -173,7 +173,13 @@ fun Screen(
     // Unsaved work: the header arrow and the system back gesture both ask before throwing it away.
     var askDiscard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val back: (() -> Unit)? = onBack?.let { b -> { if (dirty) askDiscard = true else b() } }
-    androidx.activity.compose.BackHandler(enabled = dirty && onBack != null) { askDiscard = true }
+    // Registered when the form becomes dirty, so it sits above Navigation's own back handler.
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    androidx.compose.runtime.DisposableEffect(dispatcher, dirty && onBack != null) {
+        val cb = object : androidx.activity.OnBackPressedCallback(true) { override fun handleOnBackPressed() { askDiscard = true } }
+        if (dirty && onBack != null) dispatcher?.addCallback(cb)
+        onDispose { cb.remove() }
+    }
     if (askDiscard) ConfirmDialog("Discard changes?", "What you typed on this screen will be lost.", "Discard",
         onConfirm = { askDiscard = false; onBack?.invoke() }, onDismiss = { askDiscard = false }, keep = "Keep editing")
     Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding()) {
