@@ -127,9 +127,11 @@ object OcrFields {
     fun extract(text: String): List<Found> {
         val t = text.replace('\n', ' ')
         val out = mutableListOf<Found>()
-        Regex("\\b([A-Z]{2}[0-9]{2})[ -]?([0-9]{4})([0-9]{7})\\b").find(t)?.let {
-            val v = it.groupValues[1] + it.groupValues[2] + it.groupValues[3]
-            out += Found("Licence number", v, "dl", "${it.groupValues[1]} •••• ${v.takeLast(4)}")
+        // OCR often reads the RTO digits as letters (GJO1, MH l2); fix only those two positions.
+        Regex("\\b([A-Z]{2}[0-9OIl]{2})[ -]?([0-9]{4})([0-9]{7})\\b").find(t)?.let {
+            val rto = it.groupValues[1].take(2) + it.groupValues[1].drop(2).replace('O', '0').replace('I', '1').replace('l', '1')
+            val v = rto + it.groupValues[2] + it.groupValues[3]
+            out += Found("Licence number", v, "dl", "$rto •••• ${v.takeLast(4)}")
         }
         Regex("\\b[A-Z]{5}[0-9]{4}[A-Z]\\b").find(t)?.let { out += Found("PAN", it.value, "pan", "•••• ${it.value.takeLast(3)}") }
         Regex("\\b([2-9][0-9]{3})\\s?([0-9]{4})\\s?([0-9]{4})\\b").find(t)?.let {

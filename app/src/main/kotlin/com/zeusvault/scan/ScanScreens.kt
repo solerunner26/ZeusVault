@@ -104,13 +104,13 @@ import kotlin.coroutines.resume
 
 data class ScanPage(val raw: Bitmap, var quad: Quad, var filter: ScanFilter, var side: String, val cvv: MutableList<RectF> = mutableListOf())
 
-private suspend fun ocr(b: Bitmap): com.google.mlkit.vision.text.Text? = suspendCancellableCoroutine { cont ->
+internal suspend fun ocr(b: Bitmap): com.google.mlkit.vision.text.Text? = suspendCancellableCoroutine { cont ->
     TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(b, 0))
         .addOnSuccessListener { cont.resume(it) }.addOnFailureListener { cont.resume(null) }
 }
 
 /** On a card back, the CVV is a lone 3 or 4 digit group: find it and cover it, with a box you can move. */
-private suspend fun findCvv(b: Bitmap): List<RectF> {
+internal suspend fun findCvv(b: Bitmap): List<RectF> {
     val t = ocr(b) ?: return emptyList()
     return t.textBlocks.flatMap { it.lines }.flatMap { it.elements }
         .filter { Regex("^\\d{3,4}$").matches(it.text) }

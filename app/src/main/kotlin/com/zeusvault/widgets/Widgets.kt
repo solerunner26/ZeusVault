@@ -160,8 +160,16 @@ class DuesWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (data, settings) = Widgets.data(context)
-        provideContent {
-            if (Widgets.hiddenWhileLocked(context, settings)) { Locked(context); return@provideContent }
+        provideContent { DuesUi.Content(context, data, settings) }
+    }
+}
+
+/** The dues widget's layout, separate so it can be rendered in tests. */
+object DuesUi {
+    @Composable
+    fun Content(context: Context, data: AmbientData, settings: Settings) {
+        run {
+            if (Widgets.hiddenWhileLocked(context, settings)) { Locked(context); return@run }
             val open = data.dues.filter { it.status == "OPEN" || it.status == "OVERDUE" }.sortedWith(compareBy({ it.status != "OVERDUE" }, { it.date }))
             val wide = LocalSize.current.width >= 200.dp
             Column(
@@ -253,8 +261,16 @@ class SpendWidget : GlanceAppWidget() {
         val dark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         val ringBmp = ring(data.sources.map { it.paise }, dark)
         val barBmp = bars(data.lastSixMonths)
-        provideContent {
-            if (Widgets.hiddenWhileLocked(context, settings)) { Locked(context); return@provideContent }
+        provideContent { SpendUi.Content(context, data, settings, ringBmp, barBmp) }
+    }
+}
+
+/** The spending widget's layout, separate so it can be rendered in tests. */
+object SpendUi {
+    @Composable
+    fun Content(context: Context, data: AmbientData, settings: Settings, ringBmp: Bitmap, barBmp: Bitmap) {
+        run {
+            if (Widgets.hiddenWhileLocked(context, settings)) { Locked(context); return@run }
             val tall = LocalSize.current.height >= 170.dp
             Column(GlanceModifier.fillMaxSize().background(Widgets.bg).cornerRadius(26.dp).padding(14.dp).clickable(Widgets.open(context, "expenses"))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

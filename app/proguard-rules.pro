@@ -11,3 +11,11 @@
 -keep class com.tom_roush.pdfbox.** { *; }
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+# ML Kit text recognition (bundled model) wires its components through reflection; R8 full mode
+# otherwise strips fields it reads at runtime and OCR crashes in release builds.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_text_common.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
+-keep class com.google.android.gms.internal.mlkit_common.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-dontwarn com.google.android.gms.internal.mlkit_**

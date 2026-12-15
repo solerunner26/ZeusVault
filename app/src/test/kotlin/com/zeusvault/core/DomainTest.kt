@@ -360,6 +360,7 @@ class DomainTest {
     @Test fun ocrFields() {
         val f = OcrFields.extract("DL No GJ01 20140000042 DOB 12-03-1988 Valid Till 14-08-2034 PAN ABCDE1234F")
         assertEquals("GJ0120140000042", f.first { it.fieldKey == "dl" }.value)
+        assertEquals("GJ0120140000042", OcrFields.extract("DL No GJO1 20140000042").first { it.fieldKey == "dl" }.value)
         assertEquals("1988-03-12", f.first { it.fieldKey == "dob" }.value)
         assertEquals("2034-08-14", f.first { it.fieldKey == "expiry" }.value)
         assertEquals("ABCDE1234F", f.first { it.fieldKey == "pan" }.value)

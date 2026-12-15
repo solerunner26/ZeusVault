@@ -82,6 +82,12 @@ android {
         }
     }
 
+    // Sample data shared by the PC screenshot tour and the on-phone screen walk.
+    sourceSets {
+        getByName("test").kotlin.directories += "src/sharedTest/kotlin"
+        getByName("androidTest").kotlin.directories += "src/sharedTest/kotlin"
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -163,6 +169,7 @@ dependencies {
     testImplementation(libs.org.json)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.glance.testing)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
