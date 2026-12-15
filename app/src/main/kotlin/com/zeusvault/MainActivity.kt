@@ -1,0 +1,114 @@
+package com.zeusvault
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zeusvault.core.domain.Wishlist
+import com.zeusvault.core.session.Settings
+import com.zeusvault.ui.FreshAuth
+import com.zeusvault.ui.FreshAuthSheet
+import com.zeusvault.ui.LocalApp
+import com.zeusvault.ui.LocalAuth
+import com.zeusvault.ui.LocalSession
+import com.zeusvault.ui.MainNav
+import com.zeusvault.ui.components.ClaySnackHost
+import com.zeusvault.ui.components.LocalSnacks
+import com.zeusvault.ui.components.Snacks
+import com.zeusvault.ui.screens.ForgotPin
+import com.zeusvault.ui.screens.LockScreen
+import com.zeusvault.ui.screens.Onboarding
+import com.zeusvault.ui.screens.SplashShowcase
+import com.zeusvault.ui.theme.Clay
+import com.zeusvault.ui.theme.ZeusTheme
+
+class MainActivity : FragmentActivity() {
+    companion object {
+        const val EXTRA_ROUTE = "route"
+    }
+
+    private val app get() = (application as ZeusApp).container
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // No screenshots, no screen recording, blank thumbnail in recent apps.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        val auth = FreshAuth(this, app)
+        setContent {
+            val settings by app.settings.flow.collectAsStateWithLifecycle(Settings())
+            ZeusTheme(settings.appearance) {
+                CompositionLocalProvider(LocalApp provides app, LocalAuth provides auth) {
+                    Root(settings)
+                    FreshAuthSheet(auth, app)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        app.autoLock.touch()
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra(EXTRA_ROUTE)?.let { app.pendingRoute.value = it }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            // Sharing unlocks the app first, as any entry into the vault does.
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            val (name, link) = Wishlist.parseShared(text)
+            app.pendingRoute.value = "wish_new?name=${com.zeusvault.ui.NavArgs.arg(name ?: "")}&link=${com.zeusvault.ui.NavArgs.arg(link ?: "")}"
+        }
+    }
+
+    @Composable
+    private fun Root(settings: Settings) {
+        val session by app.session.collectAsStateWithLifecycle()
+        var splashDone by remember { mutableStateOf(false) }
+        var forgot by remember { mutableStateOf(false) }
+        var setUp by remember { mutableStateOf(app.isSetUp) }
+        val host = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        val snacks = remember { Snacks(host, scope) }
+        val firstRun = remember { !app.isSetUp && !settings.showcaseSeen }
+
+        Box(Modifier.fillMaxSize().background(Clay.colors.background)) {
+            CompositionLocalProvider(LocalSnacks provides snacks) {
+                val s = session
+                when {
+                    !splashDone -> SplashShowcase(firstRun) { splashDone = true }
+                    !setUp -> Onboarding(app) { setUp = true }
+                    s == null && forgot -> ForgotPin(app, onBack = { forgot = false }, onDone = { forgot = false })
+                    s == null -> LockScreen(app, onUnlocked = {}, onForgot = { forgot = true })
+                    else -> CompositionLocalProvider(LocalSession provides s) { MainNav() }
+                }
+            }
+            ClaySnackHost(host, Modifier.align(Alignment.BottomCenter))
+        }
+        LaunchedEffect(session) { if (session == null) setUp = app.isSetUp }
+    }
+}

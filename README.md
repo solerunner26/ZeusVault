@@ -1,2 +1,93 @@
-# ZeusVault
-this is a private app for holding some important information and secrets. 
+# Zeus Vault
+
+An offline-first Android app that turns the Family Vault booklet into a locked, searchable record of
+your family, insurance, banking, loans, investments, property, contacts and succession details, with
+expenses tracked from bank SMS, reminders for every due date, and a password manager.
+
+Everything stays on the phone, encrypted. No account, no server, no analytics and **no internet
+permission** at all.
+
+## What's inside
+
+| Area | Highlights |
+|---|---|
+| **Vault** | 10 booklet sections and 50+ record types defined once in a schema registry (every booklet field, R/P/S flags, Indian ID validation: PAN, Aadhaar with Verhoeff, IFSC, MICR, PRAN, Voter ID, passport, PIN code, mobile, UPI, vehicle plates, card Luhn). Generic list, detail and add/edit screens; brand tiles for ~150 Indian banks, insurers, fund houses and services; card network detection; linked records; attachments; change log. |
+| **Passwords** | Logins, PINs and secure notes; reveal and copy behind a fresh fingerprint or PIN; clipboard marked sensitive and cleared after 30 s; generator (8–64, look-alike skipping, passphrases); strength meter; password check (weak, reused, old); Android autofill matched by app package or website domain; Google/Apple CSV import. |
+| **Expenses** | Bank and UPI SMS parsed on the phone (≈200 sender IDs, per-bank templates plus generic rules, OTPs dropped unread, duplicates merged); 90-day import; bank-app notification listener; statement CSV import; manual entries; **cash in hand** wallet (ATM withdrawals in, cash spends out); split, recategorise and transfers; learned payee rules; budgets with 80%/100% heads-ups and pace. |
+| **Reminders** | Premiums, EMIs, card bills, maturities, locker rent, renewals, subscriptions, money due back, document expiry and your own reminders; notices 7 days ahead then daily, 6 PM on the due date, one overdue notice; Mark paid / Snooze from the notice, even while locked; auto-marked paid from a matching bank SMS; Pay on CRED, the bank's app or a UPI link; month calendar. |
+| **Planning** | Emergency action sheet, nominations with a **nominee check** (missing, self, minor without guardian, unknown person, stale), assets and liabilities with a **net worth trend**, monthly cash flow, annual review, change log. |
+| **Extras** | **Subscriptions tracker** (true monthly cost, trials ending, unused, spotted in your SMS), **money lent tracker** (part repayments, interest, overdue), wishlist and shopping list with share-from-shopping-apps. |
+| **Documents** | In-app camera scanner with live edge detection and auto-capture, crop and perspective fix, filters, front/back pages, CVV found and covered automatically, on-device OCR to fill fields, expiry reminders; viewer behind fresh auth. |
+| **Reports and backup** | AES-256 password-locked PDFs (whole vault, a section, chosen records, expenses, wishlist, emergency sheet); encrypted `.uvault` backup locked by your recovery words or a backup password; CSV export behind a warning. |
+| **Widgets** | Upcoming dues (2×2, 4×2) and Spending this month (4×2, 4×3), amounts hidden by default, optional hiding while the phone is locked. |
+| **Look and feel** | Claymorphism in violet and peach, Nunito, automatic day/night by time of day, press squish with haptics, animated amounts, staggered entrances, feature showcase splash, accessible labels throughout. |
+
+## Security design
+
+- A random 256-bit vault key encrypts the database (SQLCipher) and every attachment (Tink streaming AES-GCM).
+- The vault key is stored only wrapped: by your PIN (Argon2id, 64 MB, 3 passes, peppered with a hardware
+  Keystore secret so a copied file can't be guessed offline), by a biometric-bound Keystore key, and by your
+  24-word recovery phrase.
+- Secret fields (passwords, full card numbers) get a second layer: hybrid encryption (HPKE X25519 / AES-256-GCM).
+  Saving needs no fresh auth; reading one back needs a fresh fingerprint or PIN.
+- 5 wrong PINs → 30 s wait, doubling up to 1 hour; optional erase after 15. Auto-lock on leaving and on screen off.
+- FLAG_SECURE on every screen, Android backup off, no internet permission, keyboard learning off,
+  notifications without account or card numbers.
+- Optional decoy PIN that opens a separate vault with its own key and database.
+
+## Requirements
+
+Android 9 or later (built and tested for Android 14–17; tested on a Pixel 10 Pro, Android 17).
+
+## Build
+
+Uses the Android Studio JDK and SDK (compile SDK 37).
+
+```bash
+./gradlew assembleDebug                 # debug build
+./gradlew testDebugUnitTest             # unit tests (JVM + Robolectric)
+./gradlew lintDebug                     # lint
+./gradlew connectedDebugAndroidTest     # UI tests on a connected phone or emulator
+./gradlew connectedStagingAndroidTest -PtestBuildType=staging   # UI tests on the R8-minified build
+./gradlew assembleRelease               # signed release APK (arm64)
+```
+
+### Release signing
+
+Release builds are signed with a key described in `keystore.properties` at the repo root (git-ignored):
+
+```properties
+storeFile=C:/path/to/zeusvault-release.jks
+storePassword=...
+keyAlias=zeusvault
+keyPassword=...
+```
+
+Keep the keystore and its passwords safe and backed up: updates to an installed app must be signed with
+the same key.
+
+## Install on a phone
+
+```bash
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Or copy the APK to the phone and open it (allow installs from that source when asked). After installing,
+turn on SMS reading in **Expenses → SMS and import**, and allow notifications and exact alarms in
+**Me → Notifications and widgets**.
+
+## Project layout
+
+```
+app/src/main/kotlin/com/zeusvault/
+  core/schema      record types, validators, formatting
+  core/crypto      keys, Argon2id, Tink, recovery phrase, PIN policy, passwords
+  core/data        Room database, repositories, encrypted file store
+  core/domain      due dates, notices, net worth, nominee check, money lent, subscriptions, budgets
+  core/sms         SMS parser and merchant table
+  core/reports     PDF reports
+  core/backup      .uvault backup and restore
+  core/session     unlock session, auto-lock, notifications, widget cache, locked-time inbox
+  ui               Compose screens and clay components
+  reminders, sms, widgets, autofill, scan   Android entry points
+```

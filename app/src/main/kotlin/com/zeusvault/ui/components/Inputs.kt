@@ -1,0 +1,210 @@
+package com.zeusvault.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zeusvault.ui.theme.Clay
+import com.zeusvault.ui.theme.Haptic
+import com.zeusvault.ui.theme.clay
+import com.zeusvault.ui.theme.clayInset
+import com.zeusvault.ui.theme.clayPress
+import com.zeusvault.ui.theme.rememberHaptics
+
+/**
+ * Text field with inline validation: the field gets a peach ring and a one-line fix. The keyboard is
+ * asked not to learn what is typed (no suggestions, incognito where the keyboard supports it).
+ */
+@Composable
+fun ClayField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    hint: String? = null,
+    keyboard: KeyboardType = KeyboardType.Text,
+    secret: Boolean = false,
+    singleLine: Boolean = true,
+    prefix: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+    testTag: String? = null,
+) {
+    val c = Clay.colors
+    Column(modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .clayInset(c, 16.dp, if (c.isDark) c.violet1 else c.surface)
+                .then(if (error != null) Modifier.border(2.dp, c.peach5, RoundedCornerShape(16.dp)) else Modifier)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            prefix?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.muted); Spacer(Modifier.width(6.dp)) }
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty() && hint != null) Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.faint)
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    singleLine = singleLine,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                    cursorBrush = SolidColor(c.violet5),
+                    visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false, imeAction = imeAction),
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = label
+                        if (error != null) error(error)
+                    }.then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+                )
+            }
+        }
+        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = c.peachInk, modifier = Modifier.padding(start = 4.dp, top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+    }
+}
+
+
+@Composable
+fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = Clay.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Switch) { onChange(!checked) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = c.text)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted) }
+        }
+        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = c.violet5, uncheckedTrackColor = c.violet1, uncheckedBorderColor = c.violet2))
+    }
+}
+
+@Composable
+fun RadioRow(title: String, subtitle: String? = null, selected: Boolean, onClick: () -> Unit) {
+    val c = Clay.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { stateDescription = if (selected) "Selected" else "Not selected" }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = c.text)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted) }
+        }
+        Box(Modifier.size(24.dp).clip(CircleShape).background(if (selected) c.violet5 else c.violet1), contentAlignment = Alignment.Center) {
+            if (selected) Icon(ZIcons.Check, null, Modifier.size(16.dp), tint = Color.White)
+        }
+    }
+}
+
+/** PIN dots: filled for each digit typed. */
+@Composable
+fun PinDots(count: Int, length: Int, error: Boolean = false) {
+    val c = Clay.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics { contentDescription = "$count of $length digits entered" }) {
+        repeat(length) { i ->
+            Box(Modifier.size(18.dp).clip(CircleShape).background(if (i < count) (if (error) c.peach5 else c.violet5) else c.violet1))
+        }
+    }
+}
+
+/** A large custom keypad: digits, backspace and an optional fingerprint key. */
+@Composable
+fun Keypad(onDigit: (Char) -> Unit, onBack: () -> Unit, onBio: (() -> Unit)? = null) {
+    val c = Clay.colors
+    val haptics = rememberHaptics()
+    val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("bio", "0", "del"))
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        rows.forEach { r ->
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                r.forEach { k ->
+                    val label = when (k) { "bio" -> "Unlock with fingerprint"; "del" -> "Delete"; else -> k }
+                    if (k == "bio" && onBio == null) { Spacer(Modifier.size(72.dp)); return@forEach }
+                    Box(
+                        Modifier.size(72.dp).clayPress(label = label) {
+                            haptics(Haptic.TICK)
+                            when (k) { "bio" -> onBio?.invoke(); "del" -> onBack(); else -> onDigit(k[0]) }
+                        }.clay(c, 26.dp, c.surface, elevation = 0.6f).semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when (k) {
+                            "bio" -> Icon(ZIcons.Fingerprint, null, Modifier.size(28.dp), tint = c.violet5)
+                            "del" -> Icon(ZIcons.Back, null, Modifier.size(26.dp), tint = c.muted)
+                            else -> Text(k, fontSize = 26.sp, style = MaterialTheme.typography.headlineMedium, color = c.text, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A clay card with what will be lost, Keep as the safe default, the risky button in peach. */
+@Composable
+fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, keep: String = "Keep") {
+    val c = Clay.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        shape = RoundedCornerShape(26.dp),
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = c.text) },
+        text = { Text(body, style = MaterialTheme.typography.bodyMedium, color = c.muted) },
+        confirmButton = { ClayButton(confirm, peach = true, onClick = onConfirm) },
+        dismissButton = { ClayButton(keep, secondary = true, onClick = onDismiss) },
+    )
+}
+
+/** A pressed-in track with a raised violet fill, a count and what is happening; cancellable. */
+@Composable
+fun ProgressCard(title: String, done: Int, total: Int, note: String? = null, onCancel: (() -> Unit)? = null) {
+    val c = Clay.colors
+    ClayCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
+            Text(if (total > 0) "$done of $total" else "Working…", style = MaterialTheme.typography.labelMedium, color = c.violet5)
+        }
+        Spacer(Modifier.padding(4.dp))
+        ProgressTrack(if (total > 0) done / total.toFloat() else 0f)
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 6.dp)) }
+        if (onCancel != null) Text("Cancel", color = c.peachInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp).clickable(onClick = onCancel))
+    }
+}

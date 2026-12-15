@@ -1,0 +1,142 @@
+package com.zeusvault.core.session
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.zeusvault.core.crypto.AttemptStore
+import com.zeusvault.ui.theme.AppearanceSettings
+import com.zeusvault.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import java.time.LocalTime
+
+private val Context.store by preferencesDataStore("device_settings")
+
+/** Device-level settings that hold nothing private: theme, lock timing, widget and notice choices. */
+data class Settings(
+    val appearance: AppearanceSettings = AppearanceSettings(),
+    val autoLockSeconds: Int = 60,
+    val wipeAfterFailures: Boolean = false,
+    val widgetsShowAmounts: Boolean = false,
+    val widgetsWhenLocked: Boolean = true,
+    val notifShowAmounts: Boolean = false,
+    val reminderMinuteOfDay: Int = 9 * 60,
+    val smsEnabled: Boolean = false,
+    val notificationListenerEnabled: Boolean = false,
+    val lastBackupAt: Long = 0,
+    val hintsShown: Set<String> = emptySet(),
+    val batteryPromptShown: Boolean = false,
+    val storeFullCardNumbers: Boolean = false,
+    val includeUpiPins: Boolean = false,
+    val pinLength: Int = 4,
+    val showcaseSeen: Boolean = false,
+    val extraSenders: Set<String> = emptySet(),
+)
+
+class DeviceSettings(private val context: Context) {
+    private object K {
+        val mode = stringPreferencesKey("theme_mode")
+        val lightFrom = intPreferencesKey("light_from")
+        val darkFrom = intPreferencesKey("dark_from")
+        val followSystem = booleanPreferencesKey("follow_system")
+        val haptics = booleanPreferencesKey("haptics")
+        val autoLock = intPreferencesKey("auto_lock")
+        val wipe = booleanPreferencesKey("wipe_after_15")
+        val widgetAmounts = booleanPreferencesKey("widget_amounts")
+        val widgetsLocked = booleanPreferencesKey("widgets_when_locked")
+        val notifAmounts = booleanPreferencesKey("notif_amounts")
+        val remTime = intPreferencesKey("reminder_time")
+        val sms = booleanPreferencesKey("sms_enabled")
+        val notifListener = booleanPreferencesKey("notif_listener")
+        val lastBackup = longPreferencesKey("last_backup")
+        val hints = stringSetPreferencesKey("hints")
+        val battery = booleanPreferencesKey("battery_prompt")
+        val fullCard = booleanPreferencesKey("full_card")
+        val upiPins = booleanPreferencesKey("upi_pins")
+        val pinLength = intPreferencesKey("pin_length")
+        val showcase = booleanPreferencesKey("showcase_seen")
+        val senders = stringSetPreferencesKey("extra_senders")
+        val failures = intPreferencesKey("failures")
+        val lockedUntil = longPreferencesKey("locked_until")
+    }
+
+    private fun minutes(t: LocalTime) = t.hour * 60 + t.minute
+    private fun time(m: Int) = LocalTime.of(m / 60, m % 60)
+
+    private fun read(p: Preferences) = Settings(
+        appearance = AppearanceSettings(
+            mode = p[K.mode]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.AUTOMATIC,
+            lightFrom = time(p[K.lightFrom] ?: 390),
+            darkFrom = time(p[K.darkFrom] ?: 1110),
+            followSystem = p[K.followSystem] ?: false,
+            haptics = p[K.haptics] ?: true,
+        ),
+        autoLockSeconds = p[K.autoLock] ?: 60,
+        wipeAfterFailures = p[K.wipe] ?: false,
+        widgetsShowAmounts = p[K.widgetAmounts] ?: false,
+        widgetsWhenLocked = p[K.widgetsLocked] ?: true,
+        notifShowAmounts = p[K.notifAmounts] ?: false,
+        reminderMinuteOfDay = p[K.remTime] ?: 540,
+        smsEnabled = p[K.sms] ?: false,
+        notificationListenerEnabled = p[K.notifListener] ?: false,
+        lastBackupAt = p[K.lastBackup] ?: 0,
+        hintsShown = p[K.hints] ?: emptySet(),
+        batteryPromptShown = p[K.battery] ?: false,
+        storeFullCardNumbers = p[K.fullCard] ?: false,
+        includeUpiPins = p[K.upiPins] ?: false,
+        pinLength = p[K.pinLength] ?: 4,
+        showcaseSeen = p[K.showcase] ?: false,
+        extraSenders = p[K.senders] ?: emptySet(),
+    )
+
+    val flow: Flow<Settings> = context.store.data.map(::read)
+    suspend fun current(): Settings = flow.first()
+    fun blocking(): Settings = runBlocking { current() }
+
+    suspend fun update(f: (Settings) -> Settings) {
+        context.store.edit { p ->
+            val n = f(read(p))
+            p[K.mode] = n.appearance.mode.name
+            p[K.lightFrom] = minutes(n.appearance.lightFrom)
+            p[K.darkFrom] = minutes(n.appearance.darkFrom)
+            p[K.followSystem] = n.appearance.followSystem
+            p[K.haptics] = n.appearance.haptics
+            p[K.autoLock] = n.autoLockSeconds
+            p[K.wipe] = n.wipeAfterFailures
+            p[K.widgetAmounts] = n.widgetsShowAmounts
+            p[K.widgetsLocked] = n.widgetsWhenLocked
+            p[K.notifAmounts] = n.notifShowAmounts
+            p[K.remTime] = n.reminderMinuteOfDay
+            p[K.sms] = n.smsEnabled
+            p[K.notifListener] = n.notificationListenerEnabled
+            p[K.lastBackup] = n.lastBackupAt
+            p[K.hints] = n.hintsShown
+            p[K.battery] = n.batteryPromptShown
+            p[K.fullCard] = n.storeFullCardNumbers
+            p[K.upiPins] = n.includeUpiPins
+            p[K.pinLength] = n.pinLength
+            p[K.showcase] = n.showcaseSeen
+            p[K.senders] = n.extraSenders
+        }
+    }
+
+    /** Wrong-PIN counting persisted across restarts; shared by both vaults so guessing is no easier. */
+    val attempts = object : AttemptStore {
+        override var failures: Int
+            get() = runBlocking { context.store.data.first()[K.failures] ?: 0 }
+            set(v) { runBlocking { context.store.edit { it[K.failures] = v } } }
+        override var lockedUntil: Long
+            get() = runBlocking { context.store.data.first()[K.lockedUntil] ?: 0 }
+            set(v) { runBlocking { context.store.edit { it[K.lockedUntil] = v } } }
+    }
+
+    suspend fun clearAll() { context.store.edit { it.clear() } }
+}

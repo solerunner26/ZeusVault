@@ -1,0 +1,619 @@
+package com.zeusvault.ui.screens
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zeusvault.core.backup.BackupFormat
+import com.zeusvault.core.backup.BackupOps
+import com.zeusvault.core.crypto.Crypto
+import com.zeusvault.core.crypto.PinPolicy
+import com.zeusvault.core.crypto.Slot
+import com.zeusvault.core.data.fromPaise
+import com.zeusvault.core.data.toLocalDate
+import com.zeusvault.core.domain.People
+import com.zeusvault.core.reports.PdfWriter
+import com.zeusvault.core.reports.ReportBuilder
+import com.zeusvault.core.reports.ReportKind
+import com.zeusvault.core.reports.ReportOptions
+import com.zeusvault.core.schema.Category
+import com.zeusvault.core.schema.FieldType
+import com.zeusvault.core.schema.Fmt
+import com.zeusvault.core.schema.Registry
+import com.zeusvault.reminders.ReminderScheduler
+import com.zeusvault.ui.LocalApp
+import com.zeusvault.ui.LocalAuth
+import com.zeusvault.ui.LocalNav
+import com.zeusvault.ui.LocalSession
+import com.zeusvault.ui.components.ChipRow
+import com.zeusvault.ui.components.ClayButton
+import com.zeusvault.ui.components.ClayCard
+import com.zeusvault.ui.components.ClayField
+import com.zeusvault.ui.components.ConfirmDialog
+import com.zeusvault.ui.components.Divider
+import com.zeusvault.ui.components.LocalSnacks
+import com.zeusvault.ui.components.Pill
+import com.zeusvault.ui.components.ProgressCard
+import com.zeusvault.ui.components.RadioRow
+import com.zeusvault.ui.components.RecordRow
+import com.zeusvault.ui.components.Screen
+import com.zeusvault.ui.components.SectionHeader
+import com.zeusvault.ui.components.SuccessState
+import com.zeusvault.ui.components.SwitchRow
+import com.zeusvault.ui.components.Tone
+import com.zeusvault.ui.components.ZIcons
+import com.zeusvault.ui.theme.Clay
+import com.zeusvault.ui.theme.DarkClay
+import com.zeusvault.ui.theme.LightClay
+import com.zeusvault.ui.theme.ThemeMode
+import com.zeusvault.ui.theme.clay
+import com.zeusvault.widgets.Widgets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+
+@Composable
+fun MeScreen() {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val c = Clay.colors
+    val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    val profile = records.firstOrNull { it.type.id == "my_profile" }
+    val family = records.filter { it.type.id == "family_member" }
+    val trusted = records.filter { it.type.id == "trusted_person" }
+    val people = remember(records) { s.records.peopleOf(records) }
+    val photo = remember(records) { app.ambient.read().photo }
+    Screen("Me", "Profile, family and settings") {
+        item {
+            ClayCard(Modifier.fillMaxWidth(), onClick = { profile?.let { nav.navigate("edit/my_profile/${it.id}") } }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(photo, profile?.get("first_name") ?: "", 64)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(profile?.let { People.nameOf(it) } ?: "Your profile", style = MaterialTheme.typography.titleLarge, color = c.text)
+                        Text(profile?.subtitle?.ifBlank { null } ?: "Tap to edit", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    }
+                    Pill("Edit")
+                }
+            }
+        }
+        item { SectionHeader("Family", family.size, "Add") { nav.navigate("edit/family_member/0") } }
+        if (family.isNotEmpty()) item { ClayCard(Modifier.fillMaxWidth()) { family.forEach { r -> RecordRow(r.title, r.subtitle, icon = ZIcons.Person, onClick = { nav.navigate("record/${r.id}") }) } } }
+        item { SectionHeader("Trusted people", trusted.size, "Add") { nav.navigate("edit/trusted_person/0") } }
+        if (trusted.isNotEmpty()) item { ClayCard(Modifier.fillMaxWidth()) { trusted.forEach { r -> RecordRow(People.display(r["person"] ?: "", people), r["role"], icon = ZIcons.Shield, onClick = { nav.navigate("record/${r.id}") }) } } }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                RecordRow("Emergency sheet", "For your family", icon = ZIcons.Warning, peachIcon = true, onClick = { nav.navigate("planning/emergency") })
+                RecordRow("Annual review", "The booklet's 10-point check", icon = ZIcons.Planning, onClick = { nav.navigate("planning/review") })
+                RecordRow("Reminders", "Every due date", icon = ZIcons.Bell, onClick = { nav.navigate("reminders") })
+                RecordRow("Reports", "Password-locked PDFs", icon = ZIcons.Pdf, onClick = { nav.navigate("reports") })
+            }
+        }
+        item { SectionHeader("Settings") }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                RecordRow("Appearance and haptics", "Day, night, automatic", icon = ZIcons.Sun, onClick = { nav.navigate("settings/appearance") })
+                RecordRow("Security", "Fingerprint, PIN, auto-lock", icon = ZIcons.Lock, onClick = { nav.navigate("settings/security") })
+                RecordRow("Backup and export", "Encrypted .uvault, CSV", icon = ZIcons.Backup, onClick = { nav.navigate("settings/backup") })
+                RecordRow("Notifications and widgets", "Reminder time, amounts, widgets", icon = ZIcons.Bell, onClick = { nav.navigate("settings/notifications") })
+                RecordRow("SMS and import", "Expenses from bank SMS", icon = ZIcons.Mail, onClick = { nav.navigate("sms") })
+                if (s.slot == Slot.MAIN) RecordRow("Decoy PIN", "A second PIN that opens a separate vault", icon = ZIcons.Key, onClick = { nav.navigate("settings/decoy") })
+            }
+        }
+        item { ClayButton("Lock now", Modifier.fillMaxWidth().testTag("lock_now"), secondary = true, icon = ZIcons.Lock) { app.lock() } }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.zeusvault.ui.components.ZeusLogo(96.dp)
+                val version = remember { runCatching { app.context.packageManager.getPackageInfo(app.context.packageName, 0).versionName }.getOrNull() ?: "" }
+                Text("Version $version · private, on this phone only", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+    }
+}
+
+@Composable
+fun AppearanceScreen() {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    val a = settings?.appearance ?: return
+    fun set(f: (com.zeusvault.ui.theme.AppearanceSettings) -> com.zeusvault.ui.theme.AppearanceSettings) = scope.launch(Dispatchers.Main) { app.settings.update { it.copy(appearance = f(it.appearance)) } }
+    Screen("Appearance", "Light by day, dark at night", onBack = { nav.popBackStack() }) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                listOf(LightClay to "Day", DarkClay to "Night").forEach { (pal, label) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(pal.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.fillMaxWidth().height(40.dp).clay(pal, 14.dp, pal.violet5, androidx.compose.ui.graphics.Brush.linearGradient(listOf(pal.violet3, pal.violet5))))
+                        Box(Modifier.fillMaxWidth().height(28.dp).clay(pal, 12.dp, pal.surface))
+                        Text(label, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                RadioRow("Automatic", "Light by day, dark at night", a.mode == ThemeMode.AUTOMATIC) { set { it.copy(mode = ThemeMode.AUTOMATIC) } }
+                if (a.mode == ThemeMode.AUTOMATIC) {
+                    TimeRow("Light from", a.lightFrom) { t -> set { it.copy(lightFrom = t) } }
+                    TimeRow("Dark from", a.darkFrom) { t -> set { it.copy(darkFrom = t) } }
+                    SwitchRow("Follow the phone's dark mode instead", null, a.followSystem) { v -> set { it.copy(followSystem = v) } }
+                }
+                RadioRow("Always light", null, a.mode == ThemeMode.LIGHT) { set { it.copy(mode = ThemeMode.LIGHT) } }
+                RadioRow("Always dark", null, a.mode == ThemeMode.DARK) { set { it.copy(mode = ThemeMode.DARK) } }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                SwitchRow("Haptics and press bounce", "Gentle buzz on taps, saves and errors", a.haptics) { v -> set { it.copy(haptics = v) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeRow(label: String, t: LocalTime, onChange: (LocalTime) -> Unit) {
+    val c = Clay.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = c.text, style = MaterialTheme.typography.titleMedium)
+        Pill("−", onClick = { onChange(t.minusMinutes(30)) })
+        Spacer(Modifier.width(8.dp))
+        Text("%d:%02d %s".format((t.hour + 11) % 12 + 1, t.minute, if (t.hour < 12) "AM" else "PM"), color = c.violet5, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.width(8.dp))
+        Pill("+", onClick = { onChange(t.plusMinutes(30)) })
+    }
+}
+
+/** Local root and tamper check (Play Integrity needs the network): warn, never block. */
+fun looksRooted(): Boolean {
+    val paths = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/app/Superuser.apk", "/data/local/xbin/su", "/data/adb/magisk")
+    return paths.any { File(it).exists() } || Build.TAGS?.contains("test-keys") == true
+}
+
+@Composable
+fun SecurityScreen() {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val auth = LocalAuth.current
+    val snacks = LocalSnacks.current
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    var bioOn by remember { mutableStateOf(app.keys.hasBiometric()) }
+    var changing by remember { mutableStateOf(false) }
+    var newPin by remember { mutableStateOf("") }
+    var confirmWipeSetting by remember { mutableStateOf(false) }
+    var confirmFullCard by remember { mutableStateOf(false) }
+    val st = settings ?: return
+    Screen("Security", "Encrypted on this phone with AES-256", onBack = { nav.popBackStack() }) {
+        if (looksRooted()) item { ClayCard(Modifier.fillMaxWidth(), tone = Tone.PEACH) { Text("This phone looks rooted or modified. Your vault still works, but other apps may be able to read more than usual.", color = c.peachInk, style = MaterialTheme.typography.bodyMedium) } }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                if (app.hw.hasStrongBiometric() && s.slot == Slot.MAIN) SwitchRow("Unlock with fingerprint", "PIN still works as a backup", bioOn) { on ->
+                    auth.request(if (on) "Turn on fingerprint unlock" else "Turn off fingerprint unlock") { u ->
+                        if (u == null) return@request
+                        if (!on) { app.keys.disableBiometric(); bioOn = false; Crypto.wipe(u.vaultKey); u.wipeFieldKey(); return@request }
+                        val cipher = runCatching { app.keys.bioEnrollCipher() }.getOrNull()
+                        if (cipher == null || activity == null) { Crypto.wipe(u.vaultKey); u.wipeFieldKey(); return@request }
+                        bioPrompt(activity, "Turn on fingerprint unlock", cipher, "Cancel") { authed ->
+                            authed?.let { runCatching { app.keys.completeBioEnroll(it, u) }.onSuccess { bioOn = true; snacks.show("Fingerprint unlock on") } }
+                            Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                        }
+                    }
+                }
+                RecordRow("Change PIN", "Needs your current PIN or fingerprint", icon = ZIcons.Key, onClick = { changing = true })
+            }
+        }
+        if (changing) item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                ClayField("New ${st.pinLength}-digit PIN", newPin, { newPin = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.NumberPassword, secret = true,
+                    error = PinPolicy.problem(newPin).takeIf { newPin.length >= 4 })
+                Spacer(Modifier.height(8.dp))
+                ClayButton("Change PIN", enabled = (newPin.length == 4 || newPin.length == 6) && PinPolicy.problem(newPin) == null) {
+                    auth.request("Confirm it's you") { u ->
+                        u ?: return@request
+                        scope.launch(Dispatchers.Default) {
+                            app.keys.rewrapPin(u, newPin)
+                            Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                            app.settings.update { it.copy(pinLength = newPin.length) }
+                            withContext(Dispatchers.Main) { changing = false; newPin = ""; snacks.show("PIN changed") }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Auto-lock", style = MaterialTheme.typography.titleMedium, color = c.text)
+                listOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes").forEach { (sec, label) ->
+                    RadioRow(label, null, st.autoLockSeconds == sec) { scope.launch(Dispatchers.Main) { app.settings.update { it.copy(autoLockSeconds = sec) } } }
+                }
+                Text("Always locks at once when the screen turns off.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                SwitchRow("Erase after 15 wrong PINs", "Off by default. Erases everything on this phone.", st.wipeAfterFailures) { on ->
+                    if (on) confirmWipeSetting = true else scope.launch(Dispatchers.Main) { app.settings.update { it.copy(wipeAfterFailures = false) } }
+                }
+                SwitchRow("Store full card numbers", "Off: only the last 4 digits are kept", st.storeFullCardNumbers) { on ->
+                    if (on) confirmFullCard = true else scope.launch(Dispatchers.Main) { app.settings.update { it.copy(storeFullCardNumbers = false) } }
+                }
+                Text("Card PINs and CVVs are never stored. UPI PINs stay out too.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+        item {
+            val pm = context.getSystemService(PowerManager::class.java)
+            val ignoring = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Reliable reminders", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(if (ignoring) "Battery optimisation is off for Zeus Vault." else "Some phones (Xiaomi, Oppo, Vivo, Realme, OnePlus) stop background alarms. Allow Zeus Vault to run in the background.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                if (!ignoring) Pill("Allow", onClick = {
+                    app.autoLock.suspended = true
+                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+                })
+            }
+        }
+        item { Text("No internet permission, no analytics, no account. Screenshots are blocked and the keyboard is asked not to learn what you type.", style = MaterialTheme.typography.bodySmall, color = c.muted) }
+    }
+    if (confirmWipeSetting) ConfirmDialog("Erase after 15 wrong PINs?", "If someone, or you, enters a wrong PIN 15 times, the vault and every attachment on this phone are erased for good. Only a backup can bring them back.", "Turn on",
+        onConfirm = { confirmWipeSetting = false; scope.launch(Dispatchers.Main) { app.settings.update { it.copy(wipeAfterFailures = true) } } }, onDismiss = { confirmWipeSetting = false })
+    if (confirmFullCard) ConfirmDialog("Store full card numbers?", "Full numbers are kept as secret fields: hidden, behind your fingerprint, never searched or printed.", "Store them",
+        onConfirm = { confirmFullCard = false; scope.launch(Dispatchers.Main) { app.settings.update { it.copy(storeFullCardNumbers = true) } } }, onDismiss = { confirmFullCard = false })
+}
+
+@Composable
+fun BackupScreen() {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val auth = LocalAuth.current
+    val snacks = LocalSnacks.current
+    val context = LocalContext.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    var method by remember { mutableStateOf(BackupFormat.Method.PHRASE) }
+    var secret by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<ByteArray?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf<String?>(null) }
+    var csvCat by remember { mutableStateOf<Category?>(null) }
+    var csvText by remember { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val bytes = pending
+        pending = null
+        if (uri == null || bytes == null) return@rememberLauncherForActivityResult
+        runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+            .onSuccess {
+                scope.launch(Dispatchers.Main) { app.settings.update { it.copy(lastBackupAt = System.currentTimeMillis()) } }
+                done = "Encrypted, ${"%.1f".format(bytes.size / 1_048_576.0)} MB"
+            }.onFailure { snacks.show("Could not save the file") }
+    }
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val t = csvText; csvText = null
+        if (uri != null && t != null) runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(t.toByteArray()) } }.onSuccess { snacks.show("CSV saved") }
+    }
+    Screen("Backup and export", settings?.lastBackupAt?.takeIf { it > 0 }?.let { "Last backup ${Fmt.full(it.toLocalDate())}" } ?: "No backup yet", onBack = { nav.popBackStack() }) {
+        done?.let { item { SuccessState("Backup done", "$it. Keep the file somewhere safe: a folder, a USB drive or Google Drive.", "OK") { done = null } } }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Encrypted backup (.uvault)", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("The whole vault, locked with your recovery words or a separate backup password. Restoring needs that.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                RadioRow("Lock with my recovery words", null, method == BackupFormat.Method.PHRASE) { method = BackupFormat.Method.PHRASE }
+                RadioRow("Lock with a backup password", null, method == BackupFormat.Method.PASSWORD) { method = BackupFormat.Method.PASSWORD }
+                ClayField(if (method == BackupFormat.Method.PHRASE) "Your 24 recovery words" else "Backup password (12+ characters)", secret, { secret = it },
+                    secret = method == BackupFormat.Method.PASSWORD, singleLine = method == BackupFormat.Method.PASSWORD)
+                Spacer(Modifier.height(10.dp))
+                if (busy) ProgressCard("Encrypting backup", 0, 0, "Your files are being sealed on this phone")
+                else ClayButton("Create backup", enabled = secret.isNotBlank()) {
+                    val secretBytes = if (method == BackupFormat.Method.PHRASE) {
+                        val words = app.phrases.normalise(secret)
+                        if (!app.keys.phraseMatches(words, app.phrases)) { snacks.show("Those aren't this vault's recovery words"); return@ClayButton }
+                        app.phrases.toEntropy(words)!!
+                    } else {
+                        if (secret.length < 12) { snacks.show("Use at least 12 characters"); return@ClayButton }
+                        secret.toByteArray()
+                    }
+                    auth.request("Create a backup") { u ->
+                        u ?: return@request
+                        busy = true
+                        scope.launch(Dispatchers.Main) {
+                            runCatching { BackupOps.create(app, u, secretBytes, method) }
+                                .onSuccess { pending = it; app.autoLock.suspended = true; save.launch("ZeusVault-${LocalDate.now()}.uvault") }
+                                .onFailure { snacks.show("Backup failed: ${it.message}") }
+                            Crypto.wipe(u.vaultKey); u.wipeFieldKey(); Crypto.wipe(secretBytes)
+                            busy = false; secret = ""
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("CSV export", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("A plain, unencrypted file. Secret fields are left out.", style = MaterialTheme.typography.bodySmall, color = c.peachInk)
+                ChipRow(Category.entries.map { it.title }, csvCat?.title) { t -> csvCat = Category.entries.first { it.title == t } }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Restore", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Restoring on this phone replaces the current vault. Lock the vault and use Forgot PIN, or set up a new phone with Restore a backup.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+    }
+    csvCat?.let { cat ->
+        ConfirmDialog("Export ${cat.title} as CSV?", "CSV files are not encrypted. Anyone with the file can read it. Secret fields are left out.", "Export", onConfirm = {
+            csvCat = null
+            auth.request("Export ${cat.title}") { u ->
+                u ?: return@request
+                Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                scope.launch(Dispatchers.Main) {
+                    val records = s.records.allOnce()
+                    val people = s.records.peopleOf(records)
+                    csvText = CsvExport.category(records.filter { it.type.category == cat }, people)
+                    app.autoLock.suspended = true
+                    saveCsv.launch("ZeusVault-${cat.title.replace(' ', '-')}.csv")
+                }
+            }
+        }, onDismiss = { csvCat = null }, keep = "Cancel")
+    }
+}
+
+object CsvExport {
+    private fun esc(v: String) = if (v.any { it == ',' || it == '"' || it == '\n' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+
+    fun category(records: List<com.zeusvault.core.domain.VaultRecord>, people: Map<String, String>): String {
+        val sb = StringBuilder()
+        records.groupBy { it.type }.forEach { (type, rs) ->
+            val cols = type.fields.filter { !it.secret }
+            sb.append(esc(type.title)).append('\n')
+            sb.append((listOf("Reference") + cols.map { it.label } + listOf("Document location", "Last checked", "Notes")).joinToString(",") { esc(it) }).append('\n')
+            rs.forEach { r ->
+                val row = listOf(r.refCode) + cols.map { f ->
+                    val v = r[f.key] ?: ""
+                    if (f.type == FieldType.PERSON || f.type == FieldType.PEOPLE || f.type == FieldType.LINK) People.display(v, people) else v
+                } + listOf(r.docLocation ?: "", r.lastChecked?.toString() ?: "", r.notes ?: "")
+                sb.append(row.joinToString(",") { esc(it) }).append('\n')
+            }
+            sb.append('\n')
+        }
+        return sb.toString()
+    }
+}
+
+@Composable
+fun NotificationsScreen() {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    val st = settings ?: return
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun update(f: (com.zeusvault.core.session.Settings) -> com.zeusvault.core.session.Settings) = scope.launch(Dispatchers.Main) {
+        app.settings.update(f)
+        ReminderScheduler.schedule(context, app.settings.current().reminderMinuteOfDay)
+        Widgets.updateAll(context)
+    }
+    Screen("Notifications and widgets", "Notices show no account or card numbers", onBack = { nav.popBackStack() }) {
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                if (Build.VERSION.SDK_INT >= 33) Pill("Allow notifications", onClick = { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) })
+                TimeRow("Daily reminder time", LocalTime.of(st.reminderMinuteOfDay / 60, st.reminderMinuteOfDay % 60)) { t -> update { it.copy(reminderMinuteOfDay = t.hour * 60 + t.minute) } }
+                SwitchRow("Show amounts in notifications", "Off: amounts appear only after unlock", st.notifShowAmounts) { v -> update { it.copy(notifShowAmounts = v) } }
+                val am = context.getSystemService(AlarmManager::class.java)
+                if (Build.VERSION.SDK_INT >= 31 && am?.canScheduleExactAlarms() == false) Pill("Allow exact alarms", onClick = {
+                    app.autoLock.suspended = true
+                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+                })
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Home screen widgets", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Upcoming dues (2×2, 4×2) and Spending this month (4×2, 4×3). Long-press your home screen to add them.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                SwitchRow("Show amounts on widgets", "Off: amounts show as ₹ ••••", st.widgetsShowAmounts) { v -> update { it.copy(widgetsShowAmounts = v) } }
+                SwitchRow("Show widgets while the phone is locked", null, st.widgetsWhenLocked) { v -> update { it.copy(widgetsWhenLocked = v) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun DecoyScreen() {
+    val app = LocalApp.current
+    val nav = LocalNav.current
+    val snacks = LocalSnacks.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    var has by remember { mutableStateOf(app.keys.hasDecoy()) }
+    var decoyPin by remember { mutableStateOf("") }
+    var mainPin by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    Screen("Decoy PIN", "For a moment when someone forces you to unlock", onBack = { nav.popBackStack() }) {
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("A second PIN opens a separate, believable vault with its own key and database. Nothing in it mentions this one. Fingerprint always opens the real vault. Wrong-PIN counting is shared.", style = MaterialTheme.typography.bodyMedium, color = c.text)
+                Spacer(Modifier.height(8.dp))
+                Text("Honest limit: this hides the real vault from a casual look, not from forensic analysis of the phone's storage.", style = MaterialTheme.typography.bodySmall, color = c.peachInk)
+            }
+        }
+        if (has) item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Decoy PIN is on. To add a few harmless records, lock and open with the decoy PIN.", color = c.text)
+                Spacer(Modifier.height(8.dp))
+                ClayButton("Turn off and erase the decoy", peach = true) { confirmRemove = true }
+            }
+        } else item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayField("Decoy PIN (4 digits)", decoyPin, { decoyPin = it.filter(Char::isDigit).take(app.settings.blocking().pinLength) }, keyboard = KeyboardType.NumberPassword, secret = true,
+                        error = PinPolicy.problem(decoyPin).takeIf { decoyPin.length == app.settings.blocking().pinLength })
+                    ClayField("Your real PIN, to confirm", mainPin, { mainPin = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.NumberPassword, secret = true)
+                    ClayButton(if (busy) "Setting up…" else "Turn on decoy PIN", enabled = !busy && decoyPin.length == app.settings.blocking().pinLength && PinPolicy.problem(decoyPin) == null && mainPin.length >= 4) {
+                        busy = true
+                        scope.launch(Dispatchers.Main) {
+                            val ok = app.freshWithPin(mainPin)?.let { u -> Crypto.wipe(u.vaultKey); u.wipeFieldKey(); app.setUpDecoy(decoyPin, mainPin) } ?: false
+                            busy = false
+                            if (ok) { has = true; snacks.show("Decoy PIN on") } else snacks.show("Check your real PIN, and pick a different decoy PIN")
+                            decoyPin = ""; mainPin = ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmRemove) ConfirmDialog("Erase the decoy vault?", "The decoy PIN stops working and its records are erased.", "Erase", onConfirm = { app.removeDecoy(); has = false; confirmRemove = false }, onDismiss = { confirmRemove = false })
+}
+
+/** Any part of the vault as a password-protected PDF, made on the phone. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReportsScreen() {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val auth = LocalAuth.current
+    val context = LocalContext.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(ReportKind.WHOLE) }
+    var section by remember { mutableStateOf(Category.INSURANCE) }
+    val chosen = remember { mutableStateListOf<Long>() }
+    var from by remember { mutableStateOf(LocalDate.now().minusMonths(1).withDayOfMonth(1).toString()) }
+    var to by remember { mutableStateOf(LocalDate.now().toString()) }
+    var bySource by remember { mutableStateOf(true) }
+    var hide by remember { mutableStateOf(true) }
+    var scans by remember { mutableStateOf(false) }
+    var passwords by remember { mutableStateOf(false) }
+    var pw by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var made by remember { mutableStateOf<String?>(null) }
+    val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    Screen("Reports", "PDF, password protected", onBack = { nav.popBackStack() }) {
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                ReportKind.entries.forEach { k -> RadioRow(k.label, null, kind == k) { kind = k } }
+            }
+        }
+        when (kind) {
+            ReportKind.SECTION -> item { ChipRow(Category.entries.map { it.title }, section.title) { t -> section = Category.entries.first { it.title == t } } }
+            ReportKind.CHOSEN -> item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    records.take(200).forEach { r -> RadioRow(r.title, r.type.title, r.id in chosen) { if (r.id in chosen) chosen.remove(r.id) else chosen.add(r.id) } }
+                }
+            }
+            ReportKind.EXPENSES -> item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ClayField("From", from, { from = it }, Modifier.weight(1f)); ClayField("To", to, { to = it }, Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ChipRow(listOf("Card, UPI, net banking", "Category"), if (bySource) "Card, UPI, net banking" else "Category") { bySource = it.startsWith("Card") }
+                }
+            }
+            else -> {}
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                SwitchRow("Hide full numbers", "Show only the last 4 digits", hide) { hide = it }
+                SwitchRow("Add document scans", "Pictures attached to records", scans) { scans = it }
+                if (kind == ReportKind.WHOLE || kind == ReportKind.SECTION || kind == ReportKind.CHOSEN) SwitchRow("Include passwords", "Off by default. Only in a password-locked PDF.", passwords) { passwords = it }
+            }
+        }
+        made?.let { item { SuccessState("PDF ready", it) } }
+        item { ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, icon = ZIcons.Pdf) { pw = "" } }
+    }
+    pw?.let { v ->
+        PdfPasswordDialog(v, { pw = it }, { pw = null }) { password ->
+            pw = null
+            auth.request("Create a report") { u ->
+                u ?: return@request
+                val priv = if (passwords) app.fieldPrivate(u) else null
+                Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                busy = true
+                scope.launch(Dispatchers.Main) {
+                    val bytes = withContext(Dispatchers.Default) {
+                        val all = s.records.allOnce()
+                        val people = s.records.peopleOf(all)
+                        val opts = ReportOptions(hideFullNumbers = hide, includeScans = scans, includePasswords = passwords)
+                        val pick = when (kind) {
+                            ReportKind.SECTION -> all.filter { it.type.category == section }
+                            ReportKind.CHOSEN -> all.filter { it.id in chosen }
+                            else -> all
+                        }
+                        val revealed = if (priv != null) pick.associate { r ->
+                            r.id to r.type.secretKeys.mapNotNull { k -> s.records.secretCipher(r.id, k)?.let { cph -> runCatching { k to s.records.decryptSecret(r.id, k, cph, priv) }.getOrNull() } }.toMap()
+                        } else emptyMap()
+                        val images = if (scans) pick.associate { r -> r.id to s.db.attachments().forRecordOnce(r.id).filter { it.mime.startsWith("image") && it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.map { s.files.read(it.fileName) } } else emptyMap()
+                        val doc = when (kind) {
+                            ReportKind.WHOLE -> ReportBuilder.vault(pick, Category.booklet + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT), people, opts, revealed, images)
+                            ReportKind.SECTION -> ReportBuilder.vault(pick, listOf(section), people, opts, revealed, images, section.title)
+                            ReportKind.CHOSEN -> ReportBuilder.vault(pick, Category.entries, people, opts, revealed, images, "Chosen records")
+                            ReportKind.EXPENSES -> ReportBuilder.expenses(s.db.expenses().allOnce(), Fmt.date(from) ?: LocalDate.now().minusMonths(1), Fmt.date(to) ?: LocalDate.now(),
+                                if (bySource) ReportBuilder.GroupBy.SOURCE else ReportBuilder.GroupBy.CATEGORY, s.db.budgets().allOnce(), opts)
+                            ReportKind.WISHLIST -> ReportBuilder.wishlist(s.db.lists().wishes().first())
+                            ReportKind.EMERGENCY -> ReportBuilder.emergencyDoc(ReportBuilder.emergencySheet(all, people))
+                        }
+                        made = "${doc.title} · about ${doc.pageEstimate} pages · made on this phone"
+                        PdfWriter.write(context, doc, password)
+                    }
+                    priv?.let { Crypto.wipe(it) }
+                    busy = false
+                    sharePdf(context, app, bytes, kind.label)
+                }
+            }
+        }
+    }
+}

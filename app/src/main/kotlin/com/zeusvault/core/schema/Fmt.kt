@@ -1,0 +1,80 @@
+package com.zeusvault.core.schema
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/** Formatting for amounts (INR, Indian digit grouping) and dates, kept pure for tests. */
+object Fmt {
+    private val dayMonthF = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val fullF = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val monthYearF = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+
+    fun parseMoney(v: String?): BigDecimal? = v?.replace(",", "")?.replace("₹", "")?.trim()?.takeIf { it.isNotEmpty() }?.toBigDecimalOrNull()
+
+    /** 1234567.5 -> "12,34,567.50"; whole rupees drop the decimals. */
+    fun group(amount: BigDecimal): String {
+        val neg = amount.signum() < 0
+        val a = amount.abs().setScale(2, RoundingMode.HALF_UP)
+        val whole = a.toBigInteger().toString()
+        val frac = a.remainder(BigDecimal.ONE).movePointRight(2).toInt()
+        val grouped = if (whole.length <= 3) whole else {
+            val last3 = whole.takeLast(3)
+            val rest = whole.dropLast(3).reversed().chunked(2).joinToString(",").reversed()
+            "$rest,$last3"
+        }
+        val s = if (frac == 0) grouped else "$grouped.${"%02d".format(frac)}"
+        return if (neg) "-$s" else s
+    }
+
+    fun money(v: String): String = parseMoney(v)?.let { money(it) } ?: v
+    fun money(v: BigDecimal): String = (if (v.signum() < 0) "-₹" else "₹") + group(v.abs())
+    fun money(v: Long): String = money(BigDecimal.valueOf(v))
+
+    /** ₹1.42 Cr, ₹44.2 L, ₹46,790. */
+    fun compact(v: BigDecimal): String {
+        val a = v.abs()
+        val sign = if (v.signum() < 0) "-" else ""
+        return when {
+            a >= BigDecimal(10_000_000) -> sign + "₹" + a.divide(BigDecimal(10_000_000), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " Cr"
+            a >= BigDecimal(100_000) -> sign + "₹" + a.divide(BigDecimal(100_000), 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " L"
+            else -> sign + "₹" + group(a.setScale(0, RoundingMode.HALF_UP))
+        }
+    }
+
+    fun date(iso: String?): LocalDate? = try { iso?.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) } } catch (_: Exception) { null }
+    fun dayMonth(iso: String): String = date(iso)?.format(dayMonthF) ?: iso
+    fun dayMonth(d: LocalDate): String = d.format(dayMonthF)
+    fun full(iso: String): String = date(iso)?.format(fullF) ?: iso
+    fun full(d: LocalDate): String = d.format(fullF)
+    fun monthYear(iso: String): String = date(iso)?.format(monthYearF) ?: iso
+    fun monthYear(ym: YearMonth): String = ym.format(monthYearF)
+
+    fun ordinal(n: Int): String {
+        val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+        return "$n$suffix"
+    }
+
+    /** "In 3 days", "Today", "2 days late". */
+    fun relative(due: LocalDate, today: LocalDate): String {
+        val d = ChronoUnit.DAYS.between(today, due)
+        return when {
+            d == 0L -> "Today"
+            d == 1L -> "Tomorrow"
+            d > 1 -> "In $d days"
+            d == -1L -> "1 day late"
+            else -> "${-d} days late"
+        }
+    }
+
+    fun parseMonthYear(mmYy: String): YearMonth? {
+        val m = Regex("^(\\d{2})/(\\d{2})$").find(mmYy.replace(" ", "")) ?: return null
+        val month = m.groupValues[1].toInt()
+        if (month !in 1..12) return null
+        return YearMonth.of(2000 + m.groupValues[2].toInt(), month)
+    }
+}

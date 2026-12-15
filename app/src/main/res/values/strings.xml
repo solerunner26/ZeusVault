@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zeus Vault</string>
+    <string name="widget_dues_name">Upcoming dues</string>
+    <string name="widget_dues_desc">Your next dues, with days left</string>
+    <string name="widget_spend_name">Spending this month</string>
+    <string name="widget_spend_desc">This month\'s spending by card, UPI and net banking</string>
+    <string name="autofill_label">Zeus Vault</string>
+    <string name="notif_listener_label">Zeus Vault bank alerts</string>
+</resources>

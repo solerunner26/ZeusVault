@@ -1,0 +1,115 @@
+package com.zeusvault.ui
+
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.zeusvault.core.schema.Category
+import com.zeusvault.ui.components.BottomNav
+import com.zeusvault.ui.components.Tabs
+import com.zeusvault.ui.screens.*
+
+@Composable
+fun MainNav() {
+    val nav = rememberNavController()
+    val app = LocalApp.current
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val pending by app.pendingRoute.collectAsStateWithLifecycle()
+
+    // A widget, a notice or the share sheet asked for a screen: go there once unlocked.
+    LaunchedEffect(pending) {
+        val p = pending ?: return@LaunchedEffect
+        app.pendingRoute.value = null
+        val target = when {
+            p.startsWith("record/record/") -> "record/" + p.removePrefix("record/record/")
+            p.startsWith("record/") -> "reminders"
+            else -> p
+        }
+        runCatching { nav.navigate(target) }
+    }
+
+    CompositionLocalProvider(LocalNav provides nav) {
+        Box(Modifier.fillMaxSize()) {
+            NavHost(nav, startDestination = "home", enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
+                composable("home") { HomeScreen() }
+                composable("vault") { VaultScreen() }
+                composable("expenses") { ExpensesScreen() }
+                composable("search") { SearchScreen() }
+                composable("me") { MeScreen() }
+
+                composable("category/{cat}") { CategoryScreen(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
+                composable("add/{cat}") { AddPicker(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
+                composable("add") { AddPicker(null) }
+                composable("record/{id}", listOf(navArgument("id") { type = NavType.LongType })) { RecordDetail(it.arguments!!.getLong("id")) }
+                composable(
+                    "edit/{type}/{id}?prefill={prefill}",
+                    listOf(navArgument("id") { type = NavType.LongType }, navArgument("prefill") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                ) { RecordEdit(it.arguments!!.getString("type")!!, it.arguments!!.getLong("id"), it.arguments?.getString("prefill")) }
+
+                composable("reminders") { RemindersScreen() }
+                composable("calendar") { CalendarScreen() }
+                composable("reminder_new") { CustomReminderScreen() }
+                composable("budgets") { BudgetsScreen() }
+                composable(
+                    "expense/{id}?mode={mode}",
+                    listOf(navArgument("id") { type = NavType.LongType }, navArgument("mode") { nullable = true; defaultValue = null }),
+                ) { ExpenseEdit(it.arguments!!.getLong("id"), it.arguments?.getString("mode")) }
+                composable("expense_rules") { PayeeRulesScreen() }
+                composable("sms") { SmsSetupScreen() }
+
+                composable("planning/emergency") { EmergencyScreen() }
+                composable("planning/nominations") { NominationsScreen() }
+                composable("planning/assets") { AssetsScreen() }
+                composable("planning/review") { AnnualReviewScreen() }
+                composable("planning/changelog") { ChangeLogScreen() }
+                composable("planning/cashflow") { CashFlowScreen() }
+
+                composable("passwords") { PasswordsScreen() }
+                composable("password_check") { PasswordCheckScreen() }
+                composable("generator") { GeneratorScreen(null) }
+                composable("password_import") { PasswordImportScreen() }
+
+                composable("lists") { ListsScreen() }
+                composable(
+                    "wish_new?name={name}&link={link}",
+                    listOf(navArgument("name") { nullable = true; defaultValue = null }, navArgument("link") { nullable = true; defaultValue = null }),
+                ) { WishEdit(0, it.arguments?.getString("name"), it.arguments?.getString("link")) }
+                composable("wish/{id}", listOf(navArgument("id") { type = NavType.LongType })) { WishEdit(it.arguments!!.getLong("id"), null, null) }
+
+                composable("subscriptions") { SubscriptionsScreen() }
+                composable("lent") { MoneyLentScreen() }
+
+                composable("reports") { ReportsScreen() }
+                composable("settings/appearance") { AppearanceScreen() }
+                composable("settings/security") { SecurityScreen() }
+                composable("settings/backup") { BackupScreen() }
+                composable("settings/notifications") { NotificationsScreen() }
+                composable("settings/decoy") { DecoyScreen() }
+
+                composable("scan/{recordId}/{kind}", listOf(navArgument("recordId") { type = NavType.LongType })) {
+                    ScannerScreen(it.arguments!!.getLong("recordId"), it.arguments!!.getString("kind") ?: "document")
+                }
+                composable("viewer/{id}", listOf(navArgument("id") { type = NavType.LongType })) { ViewerScreen(it.arguments!!.getLong("id")) }
+            }
+            if (route in Tabs.map { it.route }) {
+                BottomNav(route, onSelect = { r ->
+                    nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
+                }, Modifier.align(Alignment.BottomCenter))
+            }
+        }
+    }
+}

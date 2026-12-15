@@ -1,0 +1,895 @@
+package com.zeusvault.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zeusvault.core.brand.Brands
+import com.zeusvault.core.crypto.SecureClipboard
+import com.zeusvault.core.data.RecordDraft
+import com.zeusvault.core.domain.MoneyLent
+import com.zeusvault.core.domain.People
+import com.zeusvault.core.domain.Repayment
+import com.zeusvault.core.domain.Repayments
+import com.zeusvault.core.domain.VaultRecord
+import com.zeusvault.core.reports.PdfWriter
+import com.zeusvault.core.reports.ReportBuilder
+import com.zeusvault.core.reports.ReportDoc
+import com.zeusvault.core.reports.ReportOptions
+import com.zeusvault.core.reports.ReportSection
+import com.zeusvault.core.schema.CardNetworks
+import com.zeusvault.core.schema.Category
+import com.zeusvault.core.schema.FieldDef
+import com.zeusvault.core.schema.FieldType
+import com.zeusvault.core.schema.Fmt
+import com.zeusvault.core.schema.Registry
+import com.zeusvault.core.schema.RecordType
+import com.zeusvault.core.schema.Validators
+import com.zeusvault.ui.LocalApp
+import com.zeusvault.ui.LocalAuth
+import com.zeusvault.ui.LocalNav
+import com.zeusvault.ui.LocalSession
+import com.zeusvault.ui.components.BrandTile
+import com.zeusvault.ui.components.CardFace
+import com.zeusvault.ui.components.ChipRow
+import com.zeusvault.ui.components.ClayButton
+import com.zeusvault.ui.components.ClayCard
+import com.zeusvault.ui.components.ClayField
+import com.zeusvault.ui.components.ConfirmDialog
+import com.zeusvault.ui.components.Divider
+import com.zeusvault.ui.components.EmptyState
+import com.zeusvault.ui.components.Fab
+import com.zeusvault.ui.components.HintBubble
+import com.zeusvault.ui.components.IconAction
+import com.zeusvault.ui.components.IconBlob
+import com.zeusvault.ui.components.LocalSnacks
+import com.zeusvault.ui.components.Pill
+import com.zeusvault.ui.components.ProgressTrack
+import com.zeusvault.ui.components.RecordRow
+import com.zeusvault.ui.components.Screen
+import com.zeusvault.ui.components.SectionHeader
+import com.zeusvault.ui.components.SkeletonRows
+import com.zeusvault.ui.components.SwitchRow
+import com.zeusvault.ui.components.Tone
+import com.zeusvault.ui.components.ZIcons
+import com.zeusvault.ui.theme.Clay
+import com.zeusvault.ui.theme.Haptic
+import com.zeusvault.ui.theme.rememberHaptics
+import com.zeusvault.ui.theme.tabular
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.math.BigDecimal
+import java.net.URLDecoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+fun iconFor(c: Category) = when (c) {
+    Category.FAMILY -> ZIcons.Family; Category.DOCUMENTS -> ZIcons.Document; Category.DIGITAL -> ZIcons.Globe
+    Category.INSURANCE -> ZIcons.Shield; Category.BANKING -> ZIcons.Bank; Category.LOANS -> ZIcons.Loan
+    Category.INVESTMENTS -> ZIcons.Chart; Category.PROPERTY -> ZIcons.Gold; Category.CONTACTS -> ZIcons.Contacts
+    Category.PLANNING -> ZIcons.Planning; Category.PASSWORDS -> ZIcons.Key; Category.SUBSCRIPTIONS -> ZIcons.Repeat
+    Category.LENT -> ZIcons.Handshake
+}
+
+fun routeFor(c: Category) = when (c) {
+    Category.PASSWORDS -> "passwords"; Category.SUBSCRIPTIONS -> "subscriptions"; Category.LENT -> "lent"
+    else -> "category/${c.name}"
+}
+
+/** Grid of the categories, each with an icon, a record count and a soft progress ring for the booklet checklist. */
+@Composable
+fun VaultScreen() {
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val c = Clay.colors
+    val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
+    val wishes by remember(s) { s.lists.wishes() }.collectAsStateWithLifecycle(emptyList())
+    val shop by remember(s) { s.lists.shop() }.collectAsStateWithLifecycle(emptyList())
+    val list = records
+    fun count(cat: Category) = list?.count { it.type.category == cat } ?: 0
+    // Booklet checklist progress: share of a category's record types that have at least one record.
+    fun progress(cat: Category): Float {
+        val types = Registry.inCategory(cat)
+        if (types.isEmpty() || list == null) return 0f
+        return types.count { t -> list.any { it.type.id == t.id } } / types.size.toFloat()
+    }
+    val sub: Map<Category, String> = mapOf(
+        Category.BANKING to listOf("bank_account" to "accounts", "credit_card" to "cards", "locker" to "lockers", "upi_id" to "UPI IDs").map { (t, l) -> "${list?.count { it.type.id == t } ?: 0} $l" }.joinToString(" · "),
+    )
+    Screen("Vault", "${list?.size ?: 0} records in 10 sections", actions = { IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") } }) {
+        if (list == null) { item { SkeletonRows() }; return@Screen }
+        item {
+            ClayCard(Modifier.fillMaxWidth().testTag("tile_BANKING"), tone = Tone.HERO, onClick = { nav.navigate("category/BANKING") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBlob(ZIcons.Bank)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Banking", style = MaterialTheme.typography.headlineSmall, color = c.onHero)
+                        Text(sub[Category.BANKING] ?: "", style = MaterialTheme.typography.bodySmall, color = c.onHero.copy(alpha = 0.85f))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    list.filter { it.type.category == Category.BANKING }.mapNotNull { r -> r.type.brandKey?.let { r[it] } }.map { Brands.match(it)?.key ?: it }.distinct().take(5)
+                        .forEach { BrandTile(it, 34.dp) }
+                }
+            }
+        }
+        val rest = Category.booklet.drop(1) + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
+        rest.chunked(2).forEach { pair ->
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    pair.forEach { cat ->
+                        ClayCard(Modifier.weight(1f).height(150.dp).testTag("tile_${cat.name}"), tone = if (cat.ordinal % 3 == 1) Tone.PEACH else Tone.PLAIN, onClick = { nav.navigate(routeFor(cat)) }, clickLabel = "Open ${cat.title}") {
+                            Row {
+                                IconBlob(iconFor(cat), peach = cat.ordinal % 2 == 1, size = 42.dp, iconSize = 21.dp)
+                                Spacer(Modifier.weight(1f))
+                                if (cat in Category.booklet) com.zeusvault.ui.components.Ring(progress(cat), 30.dp, 5.dp, description = "Booklet checklist progress")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(cat.title, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${count(cat)} records", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth(), onClick = { nav.navigate("lists") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBlob(ZIcons.Cart, peach = true, size = 42.dp, iconSize = 21.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Lists", style = MaterialTheme.typography.titleMedium, color = c.text)
+                        Text("Wishlist ${wishes.count { it.status == "WAITING" }}, shop ${shop.count { !it.done }}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val planningPages = listOf(
+    Triple("For your family", "Emergency action sheet", "planning/emergency"),
+    Triple("For your family", "Nominations and nominee check", "planning/nominations"),
+    Triple("Money check", "Assets, liabilities and net worth trend", "planning/assets"),
+    Triple("Money check", "Payments and renewals", "calendar"),
+    Triple("Money check", "Monthly cash flow", "planning/cashflow"),
+    Triple("Review", "Annual review", "planning/review"),
+    Triple("Review", "Change log", "planning/changelog"),
+)
+
+@Composable
+fun CategoryScreen(cat: Category) {
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val c = Clay.colors
+    val records by remember(s, cat) { s.records.byCategory(cat) }.collectAsStateWithLifecycle(null)
+    var sort by remember { mutableStateOf("Name") }
+    var person by remember { mutableStateOf<String?>(null) }
+    val people by remember(s) { s.records.people() }.collectAsStateWithLifecycle(emptyMap())
+    val list = records
+    Screen(cat.title, "${list?.size ?: 0} records · ${cat.blurb}", onBack = { nav.popBackStack() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
+        if (cat == Category.PLANNING) {
+            planningPages.groupBy { it.first }.forEach { (group, pages) ->
+                item { SectionHeader(group) }
+                item {
+                    ClayCard(Modifier.fillMaxWidth()) {
+                        pages.forEach { (_, title, route) -> RecordRow(title, null, icon = ZIcons.Planning, onClick = { nav.navigate(route) }) }
+                    }
+                }
+            }
+        }
+        if (list == null) { item { SkeletonRows() }; return@Screen }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChipRow(listOf("Name", "Date", "Amount"), sort) { sort = it }
+                val holders = list.mapNotNull { r -> (r.belongsTo ?: r.type.holderKey?.let { r[it] }) }.distinct()
+                if (holders.size > 1) ChipRow(listOf("Everyone") + holders.map { People.display(it, people) }, person?.let { People.display(it, people) } ?: "Everyone") { sel ->
+                    person = holders.firstOrNull { People.display(it, people) == sel }
+                }
+            }
+        }
+        val types = Registry.inCategory(cat)
+        if (list.isEmpty() && cat != Category.PLANNING) {
+            item { EmptyState(iconFor(cat), "Nothing in ${cat.title} yet", cat.blurb, "Add the first one") { nav.navigate("add/${cat.name}") } }
+        }
+        types.groupBy { it.section }.forEach { (section, ts) ->
+            val inSection = list.filter { r -> r.type in ts && (person == null || r.belongsTo == person || r.type.holderKey?.let { r[it] } == person) }
+                .let { l ->
+                    when (sort) {
+                        "Date" -> l.sortedByDescending { it.updatedAt }
+                        "Amount" -> l.sortedByDescending { r -> r.type.valueKeys.firstNotNullOfOrNull { r.money(it) } ?: r.money("premium") ?: r.money("amount") ?: BigDecimal.ZERO }
+                        else -> l.sortedBy { it.title.lowercase() }
+                    }
+                }
+            if (inSection.isEmpty() && list.isNotEmpty()) return@forEach
+            if (inSection.isEmpty()) return@forEach
+            item { SectionHeader(section, inSection.size, "Add") { nav.navigate(if (ts.size == 1) "edit/${ts[0].id}/0" else "add/${cat.name}") } }
+            item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    inSection.forEachIndexed { i, r ->
+                        if (i > 0) Divider()
+                        RecordRow(
+                            r.title, r.subtitle, brand = r.type.brandKey?.let { r[it] }, icon = if (r.type.brandKey == null) iconFor(cat) else null,
+                            trailing = r.type.valueKeys.firstNotNullOfOrNull { r.money(it) }?.let { Fmt.compact(it) } ?: r.money("premium")?.let { Fmt.money(it) },
+                            subtitlePeach = r.subtitle.startsWith("Expired") || r.subtitle.contains("No nominee"),
+                            onClick = { nav.navigate("record/${r.id}") },
+                        )
+                    }
+                }
+            }
+        }
+        if (cat == Category.DOCUMENTS && list.isNotEmpty()) {
+            val docs = list.filter { it.type.id == "document_location" }
+            item {
+                ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
+                    Text("Review checklist", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    val checked = docs.count { it["reviewed_on"] != null }
+                    Text("$checked of ${docs.size} checked", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    Spacer(Modifier.height(8.dp))
+                    ProgressTrack(if (docs.isEmpty()) 0f else checked / docs.size.toFloat())
+                }
+            }
+        }
+    }
+}
+
+/** Pick a record type, grouped by category; singletons that exist open their record instead. */
+@Composable
+fun AddPicker(cat: Category?) {
+    val nav = LocalNav.current
+    val s = LocalSession.current
+    val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    val cats = if (cat != null) listOf(cat) else Category.entries
+    Screen(if (cat != null) "Add to ${cat.title}" else "Add a record", "Pick what you want to save", onBack = { nav.popBackStack() }) {
+        cats.forEach { c ->
+            val types = Registry.inCategory(c)
+            if (cat == null) item { SectionHeader(c.title) }
+            item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    types.forEach { t ->
+                        val existing = if (t.single) records.firstOrNull { it.type.id == t.id } else null
+                        RecordRow(t.title, if (existing != null) "Already added, tap to open" else t.section, icon = iconFor(c), onClick = {
+                            nav.navigate(if (existing != null) "record/${existing.id}" else "edit/${t.id}/0") { popUpTo("add") { inclusive = true } }
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun displayValue(f: FieldDef, v: String, people: Map<String, String>, records: List<VaultRecord>): String = when (f.type) {
+    FieldType.MONEY -> Fmt.money(v)
+    FieldType.DATE -> Fmt.full(v)
+    FieldType.PERCENT -> "$v%"
+    FieldType.YES_NO -> if (v == "true") "Yes" else "No"
+    FieldType.PERSON, FieldType.PEOPLE -> People.display(v, people)
+    FieldType.LINK -> People.id(v)?.let { id -> records.firstOrNull { it.id == id }?.title } ?: v
+    FieldType.DAY_OF_MONTH -> v.toIntOrNull()?.let { Fmt.ordinal(it) } ?: v
+    FieldType.NUMBER -> if (f.key == "weight") "$v g" else v
+    else -> if (f.check == com.zeusvault.core.schema.Check.AADHAAR) Validators.maskAadhaar(v) else v
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RecordDetail(id: Long) {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val auth = LocalAuth.current
+    val snacks = LocalSnacks.current
+    val context = LocalContext.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val record by remember(s, id) { s.records.observe(id) }.collectAsStateWithLifecycle(null)
+    val all by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    val secrets by remember(s) { s.records.secretKeys() }.collectAsStateWithLifecycle(emptyMap())
+    val attachments by remember(s, id) { s.db.attachments().forRecord(id) }.collectAsStateWithLifecycle(emptyList())
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+    val shownPrivate = remember { mutableStateMapOf<String, Boolean>() }
+    val revealed = remember { mutableStateMapOf<String, String>() }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var pdfPassword by remember { mutableStateOf<String?>(null) }
+    var addRepayment by remember { mutableStateOf(false) }
+    val r = record ?: run {
+        Screen("", onBack = { nav.popBackStack() }) { item { SkeletonRows() } }
+        return
+    }
+    val people = remember(all) { s.records.peopleOf(all) }
+    val stored = secrets[id] ?: emptySet()
+
+    // Revealed secrets hide again after 30 seconds.
+    LaunchedEffect(revealed.keys.toSet()) { if (revealed.isNotEmpty()) { delay(30_000); revealed.clear() } }
+
+    fun reveal(key: String, thenCopy: Boolean) = auth.withFieldKey("Reveal ${r.type.field(key)?.label ?: "secret"}") { priv ->
+        if (priv == null) return@withFieldKey
+        val cipher = s.records.secretCipher(id, key) ?: return@withFieldKey
+        val v = runCatching { s.records.decryptSecret(id, key, cipher, priv) }.getOrNull() ?: return@withFieldKey
+        if (thenCopy) { SecureClipboard.copy(context, "zv:${r.title}", v); snacks.show("Copied. Clears in 30 s") } else revealed[key] = v
+        haptics(Haptic.SUCCESS)
+    }
+
+    val due = remember(r) { com.zeusvault.core.domain.DueEngine.compute(listOf(r), emptyList(), emptyList(), emptyList(), emptyList(), LocalDate.now(), System.currentTimeMillis()).firstOrNull() }
+    val backLinks = all.filter { o -> o.id != id && o.type.fields.any { f -> (f.type == FieldType.LINK && o[f.key] == People.link(id)) } }
+    val loginFor = all.filter { it.type.id == "login" && it["linked"] == People.link(id) }
+
+    Screen(r.title, listOfNotNull(r.type.title, r.subtitle.takeIf { it.isNotBlank() }).joinToString(" · "), onBack = { nav.popBackStack() }, actions = {
+        IconAction(ZIcons.Edit, "Edit") { nav.navigate("edit/${r.type.id}/$id") }
+    }) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (r.type.brandKey != null) BrandTile(r[r.type.brandKey], 64.dp, r.title) else IconBlob(iconFor(r.type.category), size = 64.dp, iconSize = 30.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.refCode, style = MaterialTheme.typography.labelMedium, color = c.violet5)
+                    due?.let { Pill("${it.what.replaceFirstChar { ch -> ch.uppercase() }} ${Fmt.relative(it.date, LocalDate.now()).lowercase()}", peach = true) }
+                    if (loginFor.isNotEmpty()) Pill("Login saved", onClick = { nav.navigate("record/${loginFor.first().id}") })
+                }
+                IconAction(if (r.pinned) ZIcons.Star else ZIcons.Star, if (r.pinned) "Unpin" else "Pin to Home", tint = if (r.pinned) c.peach5 else c.muted) { scope.launch(Dispatchers.Main) { s.records.togglePin(id) } }
+            }
+        }
+        if (r.type.id == "credit_card" || r.type.id == "debit_card") item {
+            CardFace(r[r.type.brandKey ?: "bank"], r["network"], r["last4"], People.display(r["holder"] ?: "", people), r["valid_till"])
+        }
+        if (r.type.id == "money_lent") item {
+            val st = MoneyLent.status(r, LocalDate.now())
+            ClayCard(Modifier.fillMaxWidth(), tone = if (st.overdue) Tone.PEACH else Tone.VIOLET_TINT) {
+                Text(st.label, style = MaterialTheme.typography.titleSmall, color = if (st.overdue) c.peachInk else c.violet5)
+                Text(Fmt.money(st.outstanding), style = MaterialTheme.typography.headlineLarge.tabular, color = c.text)
+                Text(if (st.borrowed) "You still owe" else "Still owed to you", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(8.dp))
+                ProgressTrack(if (st.lent.signum() == 0) 0f else (st.repaid.toFloat() / (st.lent + st.interest).toFloat()))
+                Spacer(Modifier.height(8.dp))
+                ClayButton("Add a repayment", secondary = true) { addRepayment = true }
+            }
+        }
+        listOf(false, true).forEach { moreGroup ->
+            val fs = r.type.fields.filter { it.more == moreGroup && (r[it.key] != null || it.key in stored) && it.type != FieldType.REPAYMENTS }
+            if (fs.isEmpty()) return@forEach
+            item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    if (moreGroup) Text("More details", style = MaterialTheme.typography.titleSmall, color = c.muted)
+                    fs.forEach { f ->
+                        val raw = r[f.key]
+                        when {
+                            f.secret -> FieldLine(f.label, revealed[f.key] ?: "••••••••", mono = true) {
+                                IconAction(if (revealed.containsKey(f.key)) ZIcons.EyeOff else ZIcons.Eye, if (revealed.containsKey(f.key)) "Hide ${f.label}" else "Reveal ${f.label}") {
+                                    if (revealed.containsKey(f.key)) revealed.remove(f.key) else reveal(f.key, false)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                IconAction(ZIcons.Copy, "Copy ${f.label}") { reveal(f.key, true) }
+                            }
+                            f.private && raw != null -> FieldLine(f.label, if (shownPrivate[f.key] == true) raw else "•••• " + raw.filter { !it.isWhitespace() }.takeLast(if (f.check == com.zeusvault.core.schema.Check.AADHAAR) 4 else 4), mono = true) {
+                                IconAction(if (shownPrivate[f.key] == true) ZIcons.EyeOff else ZIcons.Eye, "Show ${f.label}") { shownPrivate[f.key] = !(shownPrivate[f.key] ?: false) }
+                                Spacer(Modifier.width(8.dp))
+                                IconAction(ZIcons.Copy, "Copy ${f.label}") { SecureClipboard.copy(context, "zv:${f.label}", raw); snacks.show("Copied. Clears in 30 s") }
+                            }
+                            raw != null -> FieldLine(f.label, displayValue(f, raw, people, all)) {
+                                when (f.type) {
+                                    FieldType.PHONE -> IconAction(ZIcons.Phone, "Call") { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$raw"))) }
+                                    FieldType.EMAIL -> IconAction(ZIcons.Mail, "Email") { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$raw"))) } }
+                                    FieldType.LINK -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open linked record") { nav.navigate("record/$lid") } }
+                                    FieldType.PERSON -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open person") { nav.navigate("record/$lid") } }
+                                    else -> if (f.check != null || f.key.endsWith("_no") || f.key == "ifsc" || f.key == "upi") {
+                                        IconAction(ZIcons.Copy, "Copy ${f.label}") { SecureClipboard.copy(context, "zv:${f.label}", raw, sensitive = false); snacks.show("Copied") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (r.type.id == "money_lent") {
+            val reps = Repayments.parse(r["repayments"])
+            if (reps.isNotEmpty()) item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    Text("Repayments", style = MaterialTheme.typography.titleSmall, color = c.muted)
+                    reps.forEach { p -> FieldLine(Fmt.full(p.date), Fmt.money(p.amount)) {} }
+                }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                r.belongsTo?.let { FieldLine("Belongs to", People.display(it, people)) {} }
+                r.docLocation?.let { FieldLine("Document location", it) {} }
+                FieldLine("Last checked", r.lastChecked?.let { Fmt.full(it) } ?: "Never") { Pill("Mark checked", onClick = { scope.launch(Dispatchers.Main) { s.records.markChecked(id); snacks.show("Marked checked") } }) }
+                r.nextReview?.let { FieldLine("Next review", Fmt.full(it)) {} }
+                r.notes?.let { FieldLine("Notes", it) {} }
+                if (r.tags.isNotEmpty()) FieldLine("Tags", r.tags.joinToString(", ")) {}
+            }
+        }
+        item { SectionHeader("Attachments", attachments.count { it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }) }
+        item {
+            val hintKey = "scan"
+            val showHint = settings?.hintsShown?.contains(hintKey) == false
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    attachments.filter { it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.groupBy { it.groupId ?: it.id.toString() }.forEach { (_, pages) ->
+                        val a = pages.first()
+                        Pill("${a.name}${if (pages.size > 1) " · ${pages.size} pages" else ""}", onClick = { nav.navigate("viewer/${a.id}") })
+                    }
+                    Pill("+ Scan", onClick = { nav.navigate("scan/$id/${if (r.type.id.endsWith("_card")) "card" else "document"}") })
+                    Pill("+ Photo or PDF", onClick = { nav.navigate("scan/$id/import") })
+                }
+                if (showHint) HintBubble("Scan cards and papers here. Scans stay encrypted, never in your gallery.") {
+                    scope.launch(Dispatchers.Main) { app.settings.update { it.copy(hintsShown = it.hintsShown + hintKey) } }
+                }
+            }
+        }
+        if (backLinks.isNotEmpty()) {
+            item { SectionHeader("Linked records", backLinks.size) }
+            item { ClayCard(Modifier.fillMaxWidth()) { backLinks.forEach { o -> RecordRow(o.title, o.type.title, brand = o.type.brandKey?.let { o[it] }, onClick = { nav.navigate("record/${o.id}") }) } } }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayButton("Share as PDF", secondary = true, icon = ZIcons.Pdf) { pdfPassword = "" }
+                ClayButton("Delete", peach = true, icon = ZIcons.Trash) { confirmDelete = true }
+            }
+        }
+    }
+
+    if (addRepayment) RepaymentDialog(onDismiss = { addRepayment = false }) { date, amount ->
+        addRepayment = false
+        scope.launch(Dispatchers.Main) {
+            val list = Repayments.parse(r["repayments"]) + Repayment(date, amount)
+            s.records.setField(id, "repayments", Repayments.encode(list))
+            snacks.show("Repayment added")
+        }
+    }
+
+    if (confirmDelete) {
+        val due2 = com.zeusvault.core.domain.DueEngine.compute(listOf(r), emptyList(), emptyList(), emptyList(), emptyList(), LocalDate.now(), 0).size
+        ConfirmDialog(
+            "Delete ${r.title}?",
+            listOfNotNull(if (due2 > 0) "Its $due2 reminder${if (due2 > 1) "s go" else " goes"} too." else null, if (attachments.isNotEmpty()) "${attachments.size} attachments go too." else null, "You can undo for 10 seconds.").joinToString(" "),
+            "Delete",
+            onConfirm = {
+                confirmDelete = false
+                scope.launch(Dispatchers.Main) {
+                    val snap = s.records.delete(id) ?: return@launch
+                    nav.popBackStack()
+                    snacks.undo("${r.title} deleted", onUndo = { s.records.restore(snap); app.refreshAll() }, onTimeout = { snap.attachments.forEach { s.files.delete(it.fileName) }; app.refreshAll() })
+                }
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+    pdfPassword?.let { pw ->
+        PdfPasswordDialog(pw, onChange = { pdfPassword = it }, onDismiss = { pdfPassword = null }) { password ->
+            pdfPassword = null
+            auth.request("Create a locked PDF") { u ->
+                if (u == null) return@request
+                com.zeusvault.core.crypto.Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                scope.launch(Dispatchers.Main) {
+                    val bytes = withContext(Dispatchers.Default) {
+                        val doc = ReportDoc(r.title, r.type.title, listOf(ReportSection(r.type.category.title, listOf(ReportBuilder.recordBlock(r, people, ReportOptions())))))
+                        PdfWriter.write(context, doc, password)
+                    }
+                    sharePdf(context, app, bytes, r.title)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FieldLine(label: String, value: String, mono: Boolean = false, trailing: @Composable () -> Unit) {
+    val c = Clay.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            Text(value, style = if (mono) MaterialTheme.typography.titleMedium.tabular else MaterialTheme.typography.titleMedium, color = c.text)
+        }
+        trailing()
+    }
+}
+
+/** Saves a PDF to the share sheet via a private cache file that is deleted on the next share. */
+fun sharePdf(context: android.content.Context, app: com.zeusvault.core.session.AppContainer, bytes: ByteArray, name: String) {
+    val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+    val f = java.io.File(dir, name.replace(Regex("[^A-Za-z0-9 ]"), "").trim().ifEmpty { "Zeus Vault" } + ".pdf")
+    f.writeBytes(bytes)
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+    app.autoLock.suspended = true
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save or share PDF"))
+}
+
+@Composable
+fun PdfPasswordDialog(value: String, onChange: (String) -> Unit, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Clay.colors.surface,
+        title = { Text("PDF password", color = Clay.colors.text) },
+        text = {
+            Column {
+                Text("Asked each time and never stored. Share it separately.", style = MaterialTheme.typography.bodySmall, color = Clay.colors.muted)
+                Spacer(Modifier.height(8.dp))
+                ClayField("Password", value, onChange, secret = true, error = if (value.isNotEmpty() && value.length < 6) "Use at least 6 characters" else null)
+            }
+        },
+        confirmButton = { ClayButton("Create", enabled = value.length >= 6) { onOk(value) } },
+        dismissButton = { ClayButton("Cancel", secondary = true, onClick = onDismiss) },
+    )
+}
+
+@Composable
+private fun RepaymentDialog(onDismiss: () -> Unit, onAdd: (LocalDate, BigDecimal) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Clay.colors.surface,
+        title = { Text("Add a repayment", color = Clay.colors.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayField("Amount", amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, keyboard = KeyboardType.Decimal, prefix = "₹")
+                ClayField("Date (YYYY-MM-DD)", date, { date = it })
+            }
+        },
+        confirmButton = {
+            val d = Fmt.date(date); val a = Fmt.parseMoney(amount)
+            ClayButton("Add", enabled = d != null && a != null && a.signum() > 0) { onAdd(d!!, a!!) }
+        },
+        dismissButton = { ClayButton("Cancel", secondary = true, onClick = onDismiss) },
+    )
+}
+
+// ---------------------------------------------------------------- Add / edit
+
+private fun parsePrefill(p: String?): Map<String, String> = com.zeusvault.ui.NavArgs.parsePrefill(p)
+
+/**
+ * One scrolling form per record type, with the most used fields open and "More details" for the
+ * rest. Checked as you type; save, save and add another, discard.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun RecordEdit(typeId: String, id: Long, prefill: String?) {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val snacks = LocalSnacks.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val type = remember(typeId) { Registry.type(typeId) }
+    val values = remember { mutableStateMapOf<String, String>() }
+    val secretValues = remember { mutableStateMapOf<String, String>() }
+    val common = remember { mutableStateMapOf<String, String>() }
+    var loaded by remember { mutableStateOf(id == 0L) }
+    var more by remember { mutableStateOf(false) }
+    var showErrors by remember { mutableStateOf(false) }
+    var storedSecrets by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var discard by remember { mutableStateOf(false) }
+    var datePickerFor by remember { mutableStateOf<String?>(null) }
+    val all by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    val people = remember(all) { s.records.peopleOf(all) }
+    val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+
+    LaunchedEffect(id) {
+        if (id != 0L) {
+            s.records.get(id)?.let { r ->
+                values.putAll(r.fields)
+                r.belongsTo?.let { common["belongsTo"] = it }; r.docLocation?.let { common["docLocation"] = it }
+                r.lastChecked?.let { common["lastChecked"] = it.toString() }; r.nextReview?.let { common["nextReview"] = it.toString() }
+                r.notes?.let { common["notes"] = it }; common["tags"] = r.tags.joinToString(", "); common["refCode"] = r.refCode
+            }
+            storedSecrets = s.db.secrets().forRecord(id).map { it.fieldKey }.toSet()
+        } else {
+            parsePrefill(prefill).forEach { (k, v) -> if (type.field(k)?.secret == true) secretValues[k] = v else values[k] = v }
+        }
+        loaded = true
+    }
+
+    fun errorFor(f: FieldDef): String? {
+        val v = if (f.secret) secretValues[f.key] ?: "" else values[f.key] ?: ""
+        if (f.required && v.isBlank() && !(f.secret && f.key in storedSecrets)) return if (showErrors) "${f.label} is needed" else null
+        if (f.check != null && v.isNotBlank()) return Validators.validate(f.check, v).takeIf { showErrors || v.length >= 4 }
+        if (f.type == FieldType.DATE && v.isNotBlank() && Fmt.date(v) == null) return "Use YYYY-MM-DD"
+        if (f.type == FieldType.MONEY && v.isNotBlank() && Fmt.parseMoney(v) == null) return "Enter an amount, like 24580"
+        return null
+    }
+
+    suspend fun save(): Long? {
+        showErrors = true
+        val bad = type.fields.firstOrNull { errorFor(it) != null }
+        if (bad != null) { haptics(Haptic.ERROR); snacks.show("Check ${bad.label}"); if (bad.more) more = true; return null }
+        val newId = s.records.save(
+            RecordDraft(
+                id = id.takeIf { it != 0L }, typeId = typeId, fields = values.toMap(),
+                secrets = secretValues.filterValues { it.isNotEmpty() }.mapValues { it.value },
+                belongsTo = common["belongsTo"]?.takeIf { it.isNotBlank() }, docLocation = common["docLocation"]?.takeIf { it.isNotBlank() },
+                lastChecked = common["lastChecked"]?.takeIf { Fmt.date(it) != null }, nextReview = common["nextReview"]?.takeIf { Fmt.date(it) != null },
+                notes = common["notes"]?.takeIf { it.isNotBlank() }, tags = common["tags"] ?: "", refCode = common["refCode"],
+            ),
+        )
+        haptics(Haptic.SUCCESS)
+        app.refreshAllAsync()
+        return newId
+    }
+
+    Screen(if (id == 0L) "Add ${type.title.lowercase()}" else "Edit ${type.title.lowercase()}", type.category.title, onBack = { discard = true }, bottomPadding = false) {
+        if (!loaded) { item { SkeletonRows() }; return@Screen }
+        if (typeId == "credit_card" || typeId == "debit_card") item {
+            val num = secretValues["number"] ?: ""
+            val net = CardNetworks.detect(num)?.label ?: values["network"]
+            CardFace(values["bank"], net, num.filter { it.isDigit() }.takeLast(4).ifEmpty { values["last4"] }, People.display(values["holder"] ?: "", people), values["valid_till"])
+            if (num.length >= 6) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                net?.let { Pill("$it detected") }
+                Brands.match(values["bank"])?.let { Pill("${it.name}") }
+            }
+        }
+        val main = type.fields.filter { !it.more }
+        val extra = type.fields.filter { it.more }
+        item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    main.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, onDate = { datePickerFor = it }, storeFullCard = settings?.storeFullCardNumbers == true) }
+                }
+            }
+        }
+        item {
+            Text(if (more) "Fewer details" else "More details", color = c.violet5, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { more = !more }.padding(10.dp).testTag("more_details"))
+        }
+        if (more) item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    extra.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, onDate = { datePickerFor = it }, storeFullCard = false) }
+                    PersonPicker("Belongs to", common["belongsTo"], people) { common["belongsTo"] = it ?: "" }
+                    ClayField("Document location", common["docLocation"] ?: "", { common["docLocation"] = it }, hint = "Steel cupboard, file 2")
+                    ClayField("Last checked (YYYY-MM-DD)", common["lastChecked"] ?: "", { common["lastChecked"] = it })
+                    ClayField("Next review (YYYY-MM-DD)", common["nextReview"] ?: "", { common["nextReview"] = it })
+                    ClayField("Notes", common["notes"] ?: "", { common["notes"] = it }, singleLine = false)
+                    ClayField("Tags (comma separated)", common["tags"] ?: "", { common["tags"] = it })
+                    ClayField("Reference code", common["refCode"] ?: "", { common["refCode"] = it }, hint = "Made for you, like ${type.code} 01")
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ClayButton("Save", Modifier.fillMaxWidth().testTag("save")) {
+                    scope.launch(Dispatchers.Main) { save()?.let { newId -> snacks.show("Saved"); nav.popBackStack(); if (id == 0L) nav.navigate("record/$newId") } }
+                }
+                if (id == 0L && !type.single) ClayButton("Save and add another", Modifier.fillMaxWidth(), secondary = true) {
+                    scope.launch(Dispatchers.Main) { if (save() != null) { snacks.show("Saved"); values.clear(); secretValues.clear(); showErrors = false } }
+                }
+            }
+        }
+    }
+    datePickerFor?.let { key ->
+        val state = rememberDatePickerState(initialSelectedDateMillis = Fmt.date(values[key])?.atStartOfDay(ZoneId.of("UTC"))?.toInstant()?.toEpochMilli())
+        DatePickerDialog(onDismissRequest = { datePickerFor = null }, confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { values[key] = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate().toString() }
+                datePickerFor = null
+            }) { Text("OK") }
+        }) { DatePicker(state) }
+    }
+    if (discard) ConfirmDialog("Discard changes?", "What you typed on this screen will be lost.", "Discard", onConfirm = { discard = false; nav.popBackStack() }, onDismiss = { discard = false })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FieldEditor(
+    f: FieldDef,
+    values: MutableMap<String, String>,
+    secrets: MutableMap<String, String>,
+    stored: Set<String>,
+    people: Map<String, String>,
+    all: List<VaultRecord>,
+    errorFor: (FieldDef) -> String?,
+    onDate: (String) -> Unit,
+    storeFullCard: Boolean,
+) {
+    val c = Clay.colors
+    val label = f.label + if (f.required) " *" else ""
+    val v = values[f.key] ?: ""
+    when {
+        f.secret -> {
+            var show by remember { mutableStateOf(false) }
+            Column {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    ClayField(label, secrets[f.key] ?: "", { secrets[f.key] = it }, Modifier.weight(1f), error = errorFor(f), secret = !show,
+                        hint = if (f.key in stored) "Saved. Type to replace" else f.hint, singleLine = f.type != FieldType.LONG_TEXT,
+                        keyboard = if (f.check == com.zeusvault.core.schema.Check.CARD) KeyboardType.Number else KeyboardType.Password, testTag = "field_${f.key}")
+                    Spacer(Modifier.width(8.dp))
+                    IconAction(if (show) ZIcons.EyeOff else ZIcons.Eye, if (show) "Hide" else "Show") { show = !show }
+                }
+                if (f.check == com.zeusvault.core.schema.Check.CARD) Text(
+                    if (storeFullCard) "Store the full number: On" else "Off: only the last 4 digits are kept",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                )
+                if (f.key == "password") {
+                    val pw = secrets[f.key] ?: ""
+                    if (pw.isNotEmpty()) {
+                        val st = com.zeusvault.core.crypto.PasswordStrength.estimate(pw)
+                        Spacer(Modifier.height(6.dp))
+                        ProgressTrack((st.score + 1) / 5f, peach = st.score < 2)
+                        Text(st.label, style = MaterialTheme.typography.bodySmall, color = if (st.score < 2) c.peachInk else c.violet5)
+                    }
+                    val words = LocalApp.current.phrases.wordList
+                    val gen = remember { com.zeusvault.core.crypto.PasswordGenerator(words) }
+                    Pill("Generate a strong one", onClick = { secrets[f.key] = gen.generate(com.zeusvault.core.crypto.GeneratorOptions()) })
+                }
+            }
+        }
+        f.type == FieldType.CHOICE -> Column {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                f.choices.forEach { o -> Pill(o, selected = v == o, onClick = { values[f.key] = if (v == o) "" else o }) }
+            }
+            errorFor(f)?.let { Text(it, color = c.peachInk, style = MaterialTheme.typography.bodySmall) }
+        }
+        f.type == FieldType.YES_NO -> SwitchRow(f.label, null, v == "true") { values[f.key] = it.toString() }
+        f.type == FieldType.PERSON -> Column {
+            PersonPicker(label, v.ifBlank { null }, people) { values[f.key] = it ?: "" }
+            errorFor(f)?.let { Text(it, color = c.peachInk, style = MaterialTheme.typography.bodySmall) }
+        }
+        f.type == FieldType.PEOPLE -> Column {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            val sel = People.list(v).toSet()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                people.forEach { (link, name) -> Pill(name, selected = link in sel, onClick = { values[f.key] = (if (link in sel) sel - link else sel + link).joinToString(",") }) }
+                if (people.isEmpty()) Text("Add family members first", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        }
+        f.type == FieldType.LINK -> Column {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            val cands = all.filter { it.type.id in f.linkTypes }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cands.forEach { r -> val link = People.link(r.id); Pill(r.title + (r["last4"]?.let { " $it" } ?: r["account_no"]?.let { " ${it.takeLast(4)}" } ?: ""), selected = v == link, onClick = { values[f.key] = if (v == link) "" else link }) }
+                if (cands.isEmpty()) Text("Nothing to link yet", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            errorFor(f)?.let { Text(it, color = c.peachInk, style = MaterialTheme.typography.bodySmall) }
+        }
+        f.type == FieldType.BRAND -> Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                BrandTile(v.ifBlank { null }, 44.dp, f.label)
+                Spacer(Modifier.width(10.dp))
+                ClayField(label, v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint, testTag = "field_${f.key}")
+            }
+            if (v.length >= 2 && Brands.match(v)?.name != v) {
+                val sugg = Brands.search(v).take(4)
+                if (sugg.isNotEmpty()) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { sugg.forEach { b -> Pill(b.name, onClick = { values[f.key] = b.name }) } }
+            }
+        }
+        f.type == FieldType.DATE -> Row(verticalAlignment = Alignment.Bottom) {
+            ClayField(label + " (YYYY-MM-DD)", v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint ?: "2026-12-20", keyboard = KeyboardType.Number, testTag = "field_${f.key}")
+            Spacer(Modifier.width(8.dp))
+            IconAction(ZIcons.Calendar, "Pick ${f.label}") { onDate(f.key) }
+        }
+        f.type == FieldType.REPAYMENTS -> {
+            val reps = Repayments.parse(v)
+            Column {
+                Text("Repayments: ${reps.size}", style = MaterialTheme.typography.labelMedium, color = c.muted)
+                reps.forEachIndexed { i, p ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${Fmt.full(p.date)} · ${Fmt.money(p.amount)}", Modifier.weight(1f), color = c.text)
+                        IconAction(ZIcons.Trash, "Remove repayment") { values[f.key] = Repayments.encode(reps.filterIndexed { k, _ -> k != i }) }
+                    }
+                }
+            }
+        }
+        else -> ClayField(
+            label, v, { values[f.key] = it }, error = errorFor(f), hint = f.hint,
+            keyboard = when (f.type) {
+                FieldType.PHONE -> KeyboardType.Phone; FieldType.EMAIL -> KeyboardType.Email; FieldType.URL -> KeyboardType.Uri
+                FieldType.MONEY, FieldType.PERCENT, FieldType.NUMBER -> KeyboardType.Decimal; FieldType.DAY_OF_MONTH -> KeyboardType.Number
+                else -> if (f.check == com.zeusvault.core.schema.Check.AADHAAR || f.check == com.zeusvault.core.schema.Check.DIGITS || f.check == com.zeusvault.core.schema.Check.MICR) KeyboardType.Number else KeyboardType.Text
+            },
+            prefix = when (f.type) { FieldType.MONEY -> "₹"; FieldType.PHONE -> "+91"; else -> null },
+            singleLine = f.type != FieldType.LONG_TEXT,
+            testTag = "field_${f.key}",
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PersonPicker(label: String, value: String?, people: Map<String, String>, onChange: (String?) -> Unit) {
+    val c = Clay.colors
+    var typed by remember(value) { mutableStateOf(if (value != null && !People.isLink(value)) value else "") }
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            people.forEach { (link, name) -> Pill(name, selected = value == link, onClick = { onChange(if (value == link) null else link); typed = "" }) }
+        }
+        Spacer(Modifier.height(6.dp))
+        ClayField("Or type a name", typed, { typed = it; onChange(it.ifBlank { null }) })
+    }
+}
+
+// ---------------------------------------------------------------- Search
+
+/** One box across every record and field except secret ones; results grouped by category. */
+@Composable
+fun SearchScreen() {
+    val s = LocalSession.current
+    val nav = LocalNav.current
+    val c = Clay.colors
+    val scope = rememberCoroutineScope()
+    var q by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<com.zeusvault.core.data.SearchHit>>(emptyList()) }
+    var filter by remember { mutableStateOf("All") }
+    val recentFlow by remember(s) { s.prefs.observe("recent_searches") }.collectAsStateWithLifecycle(null)
+    val recent = recentFlow?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    LaunchedEffect(q) {
+        delay(150)
+        results = if (q.isBlank()) emptyList() else s.records.search(q)
+    }
+    fun catLabel(code: String) = if (code == "EXPENSES") "Expenses" else runCatching { Category.valueOf(code).title }.getOrDefault(code)
+    val groups = results.groupBy { catLabel(it.category) }
+    Screen("Search", "Secret fields are never searched") {
+        item { ClayField("Search", q, { q = it }, hint = "hdfc, LIC, Meera, IFSC…", testTag = "search_box") }
+        if (q.isBlank() && recent.isNotEmpty()) {
+            item { SectionHeader("Recent searches") }
+            item { ChipRow(recent, null) { q = it } }
+        }
+        if (results.isNotEmpty()) item { ChipRow(listOf("All ${results.size}") + groups.map { "${it.key} ${it.value.size}" }, if (filter == "All") "All ${results.size}" else groups[filter]?.let { "$filter ${it.size}" }) { sel -> filter = if (sel.startsWith("All")) "All" else sel.substringBeforeLast(' ') } }
+        if (q.isNotBlank() && results.isEmpty()) item { EmptyState(ZIcons.Search, "Nothing found", "Try a bank, a person or part of a number.") }
+        groups.filter { filter == "All" || it.key == filter }.forEach { (g, hits) ->
+            item { SectionHeader(g, hits.size) }
+            item {
+                ClayCard(Modifier.fillMaxWidth()) {
+                    hits.forEach { h ->
+                        RecordRow(h.title, h.snippet.takeIf { it.isNotBlank() }?.let { "…$it…" }, brand = h.title, onClick = {
+                            scope.launch(Dispatchers.Main) { s.prefs.put("recent_searches", (listOf(q) + recent.filter { it != q }).take(6).joinToString("\n")) }
+                            val (kind, idStr) = h.ref.split(':')
+                            nav.navigate(if (kind == "e") "expense/$idStr" else "record/$idStr")
+                        })
+                    }
+                }
+            }
+        }
+    }
+}

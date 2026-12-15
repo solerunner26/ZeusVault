@@ -1,0 +1,112 @@
+package com.zeusvault.core.session
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.zeusvault.MainActivity
+import com.zeusvault.R
+import com.zeusvault.core.schema.Fmt
+import com.zeusvault.reminders.ReminderActionReceiver
+
+/**
+ * Lock-screen notices show the item and the days left ("LIC premium due in 3 days"); amounts appear
+ * only after unlock unless "Show amounts in notifications" is on. No account or card numbers, ever.
+ */
+object Notifier {
+    const val CH_DUES = "dues"
+    const val CH_BUDGET = "budgets"
+    const val CH_INFO = "info"
+
+    fun createChannels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CH_DUES, "Due dates", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Premiums, EMIs, card bills and renewals" })
+        nm.createNotificationChannel(NotificationChannel(CH_BUDGET, "Budget heads-ups", NotificationManager.IMPORTANCE_LOW).apply { description = "Quiet notices at 80% and 100% of a budget" })
+        nm.createNotificationChannel(NotificationChannel(CH_INFO, "Confirmations", NotificationManager.IMPORTANCE_LOW).apply { description = "Marked paid from your bank SMS, backups" })
+    }
+
+    private fun allowed(context: Context) = android.os.Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun openIntent(context: Context, route: String, code: Int): PendingIntent {
+        val i = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_ROUTE, route)
+        }
+        return PendingIntent.getActivity(context, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun action(context: Context, action: String, key: String, slot: String, code: Int): PendingIntent {
+        val i = Intent(context, ReminderActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(ReminderActionReceiver.EXTRA_KEY, key)
+            putExtra(ReminderActionReceiver.EXTRA_SLOT, slot)
+            putExtra(ReminderActionReceiver.EXTRA_NOTIF, code)
+        }
+        return PendingIntent.getBroadcast(context, code * 4 + action.hashCode() % 4, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    fun due(context: Context, d: AmbientDue, text: String, overdue: Boolean, showAmounts: Boolean, slot: String) {
+        if (!allowed(context)) return
+        val code = d.key.hashCode()
+        val body = buildString {
+            append(if (overdue) "Moved to Overdue on Home." else "Pay by ${Fmt.dayMonth(d.date)}.")
+            if (showAmounts && d.amountPaise != null) append(" ${Fmt.money(java.math.BigDecimal.valueOf(d.amountPaise, 2))}.") else append(" Unlock to see the amount.")
+        }
+        val n = NotificationCompat.Builder(context, CH_DUES)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle(text)
+            .setContentText(body)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openIntent(context, "record/${d.source}/${d.sourceId}", code))
+            .setAutoCancel(true)
+            .addAction(0, "Mark paid", action(context, ReminderActionReceiver.ACTION_PAID, d.key, slot, code))
+            .addAction(0, "Snooze", action(context, ReminderActionReceiver.ACTION_SNOOZE, d.key, slot, code))
+            .build()
+        NotificationManagerCompat.from(context).notify(code, n)
+    }
+
+    fun budget(context: Context, category: String, percent: Int, daysLeft: Int) {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, CH_BUDGET)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle("$category is at $percent% of its budget")
+            .setContentText("$daysLeft days left this month. A gentle heads-up, nothing is blocked.")
+            .setContentIntent(openIntent(context, "budgets", category.hashCode()))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(("budget$category").hashCode(), n)
+    }
+
+    fun markedPaidFromSms(context: Context, title: String) {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, CH_INFO)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle("Marked paid from your bank SMS")
+            .setContentText("$title. Open Reminders to undo.")
+            .setContentIntent(openIntent(context, "reminders", title.hashCode()))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(("paid$title").hashCode(), n)
+    }
+
+    fun simple(context: Context, title: String, text: String, route: String = "home") {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, CH_INFO)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openIntent(context, route, title.hashCode()))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(title.hashCode(), n)
+    }
+
+    fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+}
