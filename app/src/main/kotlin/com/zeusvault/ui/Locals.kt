@@ -43,12 +43,13 @@ val LocalAuth = compositionLocalOf<FreshAuth> { error("No auth") }
  * Asks for a fresh fingerprint (BiometricPrompt bound to a Keystore CryptoObject) or the PIN before
  * a reveal, copy, export or security change. The callback gets the unwrapped keys; it must wipe them.
  */
-class FreshAuth(private val activity: FragmentActivity, private val app: AppContainer) {
+class FreshAuth(private val host: androidx.activity.ComponentActivity, private val app: AppContainer) {
     var pinRequest by mutableStateOf<Pair<String, (Unwrapped?) -> Unit>?>(null)
 
     fun request(reason: String, onResult: (Unwrapped?) -> Unit) {
-        val cipher = if (app.bioAvailable()) app.keys.bioUnlockCipher() else null
-        if (cipher == null) { pinRequest = reason to onResult; return }
+        val activity = host as? FragmentActivity
+        val cipher = if (activity != null && app.bioAvailable()) app.keys.bioUnlockCipher() else null
+        if (cipher == null || activity == null) { pinRequest = reason to onResult; return }
         val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 val c = result.cryptoObject?.cipher

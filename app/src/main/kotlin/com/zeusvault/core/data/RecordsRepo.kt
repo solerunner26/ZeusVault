@@ -54,7 +54,12 @@ class RecordsRepo(
 
     /** Every person-like record, for person pickers and for showing linked names. */
     fun people(): Flow<Map<String, String>> = all().map(::peopleOf)
-    fun peopleOf(records: List<VaultRecord>): Map<String, String> = records.filter { it.type.id in People.personTypes }.associate { People.link(it.id) to People.nameOf(it) }
+    fun peopleOf(records: List<VaultRecord>): Map<String, String> {
+        val order = listOf("my_profile", "family_member", "important_contact", "key_person", "professional_service")
+        return records.filter { it.type.id in People.personTypes }
+            .sortedWith(compareBy({ order.indexOf(it.type.id) }, { People.nameOf(it).lowercase() }))
+            .associate { People.link(it.id) to People.nameOf(it) }
+    }
 
     fun secretKeys(): Flow<Map<Long, Set<String>>> = db.secrets().keys().map { l -> l.groupBy { it.recordId }.mapValues { e -> e.value.map { it.fieldKey }.toSet() } }
 

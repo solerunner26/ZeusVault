@@ -145,7 +145,7 @@ object DueEngine {
         r.type.id == "locker" -> "Locker rent"
         r.type.id == "money_lent" -> if (r["direction"] == "I borrowed") "Repay ${r.title}" else "${r.title} owes you"
         r.type.id == "fixed_deposit" -> "FD matures"
-        else -> "${r.title}: ${rule.label}"
+        else -> "${r.title} ${rule.label}"
     }
 
     /**
@@ -203,6 +203,14 @@ object DueEngine {
                     occurrences(rule, r, recFrom, to),
                 )
             }
+        }
+        // "Remind to change" on logins: due a set number of months after the password last changed.
+        for (r in records.filter { it.type.id == "login" }) {
+            val months = when (r["rotate"]) { "Every 3 months" -> 3L; "Every 6 months" -> 6L; "Every year" -> 12L; else -> null } ?: continue
+            val changed = (r.secretChangedAt ?: r.createdAt).takeIf { it > 0 } ?: continue
+            val due = java.time.Instant.ofEpochMilli(changed).atZone(java.time.ZoneId.systemDefault()).toLocalDate().plusMonths(months)
+            if (due !in from..to) continue
+            emit(DueItem("record:${r.id}:rotate:", "record", r.id, "Change ${r.title} password", "change password", today, null, r.type.brandKey?.let { r[it] }, r.type.id, 7, DueStatus.OPEN), listOf(due))
         }
         for (c in custom) {
             val start = Fmt.date(c.date) ?: continue

@@ -58,6 +58,14 @@ data class VaultRecord(
 
 /** Title and subtitle derived from the schema: first filled title key, then the type's subtitle line. */
 fun RecordType.titleFor(fields: Map<String, String>, people: Map<String, String> = emptyMap()): String {
+    when (id) {
+        "locker" -> fields["locker_no"]?.takeIf { it.isNotBlank() }?.let { return "Locker $it" }
+        "property" -> fields["property_type"]?.takeIf { it.isNotBlank() }?.let { t ->
+            val city = fields["city"]?.split(Regex("[\\s,]+"))?.firstOrNull { it.any(Char::isLetter) }
+            return if (city != null) "$t, $city" else t
+        }
+        "my_profile" -> listOfNotNull(fields["first_name"], fields["last_name"]).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() }?.let { return it }
+    }
     val raw = titleKeys.firstNotNullOfOrNull { k -> fields[k]?.takeIf { it.isNotBlank() } } ?: title
     return People.display(raw, people)
 }

@@ -79,11 +79,21 @@ object Widgets {
         }
     }
 
-    internal val bg = ColorProvider(day = Color(0xFFFBFAFF), night = Color(0xFF221E3F))
-    internal val text = ColorProvider(day = Color(0xFF2B2550), night = Color(0xFFF2EFFF))
-    internal val muted = ColorProvider(day = Color(0xFF6A638F), night = Color(0xFFA9A1D4))
-    internal val peach = ColorProvider(day = Color(0xFFB9481E), night = Color(0xFFFF9F7A))
-    internal val violet = ColorProvider(day = Color(0xFF6F5CE8), night = Color(0xFFA797FF))
+    internal var bg = ColorProvider(day = Color(0xFFFBFAFF), night = Color(0xFF221E3F))
+    internal var text = ColorProvider(day = Color(0xFF2B2550), night = Color(0xFFF2EFFF))
+    internal var muted = ColorProvider(day = Color(0xFF6A638F), night = Color(0xFFA9A1D4))
+    internal var peach = ColorProvider(day = Color(0xFFB9481E), night = Color(0xFFFF9F7A))
+    internal var violet = ColorProvider(day = Color(0xFF6F5CE8), night = Color(0xFFA797FF))
+
+    /** Widgets follow the colour theme chosen in Appearance. */
+    internal fun applyPalette(id: String) {
+        val p = com.zeusvault.ui.theme.Palettes.byId(id)
+        bg = ColorProvider(day = p.light.surface, night = p.dark.surface)
+        text = ColorProvider(day = p.light.text, night = p.dark.text)
+        muted = ColorProvider(day = p.light.muted, night = p.dark.muted)
+        peach = ColorProvider(day = p.light.peachInk, night = p.dark.peachInk)
+        violet = ColorProvider(day = p.light.violet5, night = p.dark.violet5)
+    }
 
     /** Tapping a widget opens Zeus Vault behind the lock, then goes straight to the screen. */
     internal fun open(context: Context, route: String) = actionStartActivity(
@@ -103,7 +113,9 @@ object Widgets {
 
     internal fun data(context: Context): Pair<AmbientData, Settings> {
         val app = (context.applicationContext as ZeusApp).container
-        return app.ambient.read() to app.settings.blocking()
+        val settings = app.settings.blocking()
+        applyPalette(settings.appearance.palette)
+        return app.ambient.read() to settings
     }
 }
 

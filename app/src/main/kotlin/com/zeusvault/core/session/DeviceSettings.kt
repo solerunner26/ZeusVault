@@ -47,6 +47,7 @@ class DeviceSettings(private val context: Context) {
         val lightFrom = intPreferencesKey("light_from")
         val darkFrom = intPreferencesKey("dark_from")
         val followSystem = booleanPreferencesKey("follow_system")
+        val palette = stringPreferencesKey("palette")
         val haptics = booleanPreferencesKey("haptics")
         val autoLock = intPreferencesKey("auto_lock")
         val wipe = booleanPreferencesKey("wipe_after_15")
@@ -77,6 +78,7 @@ class DeviceSettings(private val context: Context) {
             lightFrom = time(p[K.lightFrom] ?: 390),
             darkFrom = time(p[K.darkFrom] ?: 1110),
             followSystem = p[K.followSystem] ?: false,
+            palette = p[K.palette] ?: "violet",
             haptics = p[K.haptics] ?: true,
         ),
         autoLockSeconds = p[K.autoLock] ?: 60,
@@ -108,6 +110,7 @@ class DeviceSettings(private val context: Context) {
             p[K.lightFrom] = minutes(n.appearance.lightFrom)
             p[K.darkFrom] = minutes(n.appearance.darkFrom)
             p[K.followSystem] = n.appearance.followSystem
+            p[K.palette] = n.appearance.palette
             p[K.haptics] = n.appearance.haptics
             p[K.autoLock] = n.autoLockSeconds
             p[K.wipe] = n.wipeAfterFailures

@@ -151,6 +151,30 @@ class RebuildWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (app.session.value != null) app.refreshAmbient()
         ReminderScheduler.schedule(applicationContext, app.settings.current().reminderMinuteOfDay)
         Widgets.updateAll(applicationContext)
+        BackupNag.check(applicationContext, app)
         return Result.success()
+    }
+}
+
+
+/** A reminder suggests a fresh backup every 30 days. */
+object BackupNag {
+    const val DAYS = 30L
+
+    fun due(lastBackupAt: Long, setUpAt: Long, lastNagAt: Long, now: Long): Boolean {
+        val day = 86_400_000L
+        val since = if (lastBackupAt > 0) lastBackupAt else setUpAt
+        return since > 0 && now - since >= DAYS * day && now - lastNagAt >= DAYS * day
+    }
+
+    fun check(context: Context, app: com.zeusvault.core.session.AppContainer) {
+        if (!app.isSetUp) return
+        val p = context.getSharedPreferences("backup_nag", Context.MODE_PRIVATE)
+        val setUpAt = p.getLong("setup_at", 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { p.edit().putLong("setup_at", it).apply() }
+        val now = System.currentTimeMillis()
+        if (due(app.settings.blocking().lastBackupAt, setUpAt, p.getLong("nag_at", 0L), now)) {
+            p.edit().putLong("nag_at", now).apply()
+            Notifier.done(context, Notifier.ID_BACKUP_NAG, "Time for a fresh backup", "Your last encrypted backup is over a month old. Tap to make one.", "settings/backup")
+        }
     }
 }

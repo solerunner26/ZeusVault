@@ -156,7 +156,7 @@ fun NominationsScreen() {
         if (report.byNominee.isNotEmpty()) item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Text("Who is named", style = MaterialTheme.typography.titleSmall, color = c.muted)
-                report.byNominee.entries.sortedByDescending { it.value }.forEach { (name, n) -> RecordRow(name, "$n records", icon = ZIcons.Person) }
+                report.byNominee.entries.sortedByDescending { it.value }.forEach { (name, n) -> RecordRow(name, com.zeusvault.ui.components.plural(n, "record"), icon = ZIcons.Person) }
             }
         }
         val withNominee = list.filter { it.type.nomineeKey != null && it[it.type.nomineeKey] != null }
@@ -303,7 +303,7 @@ fun AnnualReviewScreen() {
     fun save(newChecks: List<Boolean> = checks, newActions: List<JSONObject> = actions) = scope.launch(Dispatchers.Main) {
         s.planning.putReview(AnnualReviewEntity(year, JSONArray(newChecks).toString(), JSONArray(newActions).toString(), next, withWhom.ifBlank { null }))
     }
-    Screen("Annual review", listOfNotNull(withWhom.takeIf { it.isNotBlank() }?.let { "With $it" }, "next review ${Fmt.monthYear(next)}").joinToString(" · "), onBack = { nav.popBackStack() }) {
+    Screen("Annual review", listOfNotNull(withWhom.takeIf { it.isNotBlank() }?.let { "With $it" }, "Next review ${Fmt.monthYear(next)}").joinToString(" · "), onBack = { nav.popBackStack() }) {
         item {
             ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +362,16 @@ fun ChangeLogScreen() {
             item {
                 ClayCard(Modifier.fillMaxWidth()) {
                     items.forEach { e ->
-                        RecordRow(e.recordTitle, listOfNotNull("${e.action.lowercase().replaceFirstChar { it.uppercase() }}: ${e.summary}", e.who, e.actionOwner?.let { "owner $it" }, e.nextStep).joinToString(" · "),
+                        val what = when (e.action) {
+                            "CREATED" -> "Added"
+                            "UPDATED" -> "Edited: ${e.summary}"
+                            "DELETED" -> "Deleted"
+                            "RESTORED" -> "Delete undone"
+                            "CHECKED" -> "Marked checked"
+                            else -> e.summary
+                        }
+                        val time = java.time.Instant.ofEpochMilli(e.time).atZone(ZoneId.systemDefault()).toLocalTime().let { "%d:%02d %s".format((it.hour + 11) % 12 + 1, it.minute, if (it.hour < 12) "AM" else "PM") }
+                        RecordRow(e.recordTitle, listOfNotNull(what, time, e.actionOwner?.let { "owner $it" }, e.nextStep).joinToString(" · "),
                             icon = when (e.action) { "DELETED" -> ZIcons.Trash; "CREATED" -> ZIcons.Plus; else -> ZIcons.Edit }, peachIcon = e.action == "DELETED", onClick = { editing = e })
                     }
                 }
@@ -395,8 +404,9 @@ fun CashFlowScreen() {
     val budgets by remember(s) { s.expenses.budgets() }.collectAsStateWithLifecycle(emptyList())
     val lines = remember { mutableStateListOf<CashFlowLine>() }
     LaunchedEffect(stored) { stored?.let { lines.clear(); lines.addAll(it) } }
-    Screen("Monthly cash flow", Fmt.monthYear(ym), onBack = { nav.popBackStack() }, actions = {
-        Pill("◀", onClick = { ym = ym.minusMonths(1) }); Spacer(Modifier.width(6.dp)); Pill("▶", onClick = { ym = ym.plusMonths(1) })
+    Screen("Cash flow", "Monthly cash flow · ${Fmt.monthYear(ym)}", onBack = { nav.popBackStack() }, actions = {
+        com.zeusvault.ui.components.IconAction(ZIcons.Back, "Previous month") { ym = ym.minusMonths(1) }; Spacer(Modifier.width(6.dp))
+        com.zeusvault.ui.components.IconAction(ZIcons.Chevron, "Next month") { ym = ym.plusMonths(1) }
     }) {
         if (lines.isEmpty()) { item { SkeletonRows() }; return@Screen }
         item {

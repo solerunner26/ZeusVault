@@ -105,7 +105,17 @@ fun MeScreen() {
     val family = records.filter { it.type.id == "family_member" }
     val trusted = records.filter { it.type.id == "trusted_person" }
     val people = remember(records) { s.records.peopleOf(records) }
-    val photo = remember(records) { app.ambient.read().photo }
+    var photo by remember { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(records) { photo = app.ambient.read().photo }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snacks = LocalSnacks.current
+    fun savePhoto(jpeg: ByteArray) = scope.launch(Dispatchers.Main) {
+        val p = profile ?: return@launch
+        app.saveProfilePhoto(s, p.id, jpeg); app.refreshAll(); photo = app.ambient.read().photo; snacks.show("Photo updated")
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { readBitmap(context, it) }?.let { savePhoto(squareJpeg(it)) } }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> app.autoLock.suspended = false; b?.let { savePhoto(squareJpeg(it)) } }
     Screen("Me", "Profile, family and settings") {
         item {
             ClayCard(Modifier.fillMaxWidth(), onClick = { profile?.let { nav.navigate("edit/my_profile/${it.id}") } }) {
@@ -117,6 +127,10 @@ fun MeScreen() {
                         Text(profile?.subtitle?.ifBlank { null } ?: "Tap to edit", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                     Pill("Edit")
+                }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("New photo", onClick = { app.autoLock.suspended = true; takePhoto.launch(null) })
+                    Pill("From gallery", onClick = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                 }
             }
         }
@@ -166,11 +180,41 @@ fun AppearanceScreen() {
     Screen("Appearance", "Light by day, dark at night", onBack = { nav.popBackStack() }) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                listOf(LightClay to "Day", DarkClay to "Night").forEach { (pal, label) ->
+                val chosen = com.zeusvault.ui.theme.Palettes.byId(a.palette)
+                listOf(chosen.light to "Day", chosen.dark to "Night").forEach { (pal, label) ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(pal.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.fillMaxWidth().height(40.dp).clay(pal, 14.dp, pal.violet5, androidx.compose.ui.graphics.Brush.linearGradient(listOf(pal.violet3, pal.violet5))))
                         Box(Modifier.fillMaxWidth().height(28.dp).clay(pal, 12.dp, pal.surface))
                         Text(label, color = pal.text, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+        item { SectionHeader("Colour theme") }
+        item {
+            Column(Modifier.testTag("palettes"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.zeusvault.ui.theme.Palettes.all.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { p ->
+                            val sel = p.id == a.palette
+                            val pc = if (c.isDark) p.dark else p.light
+                            ClayCard(Modifier.weight(1f).testTag("palette_${p.id}"), radius = 22.dp, padding = androidx.compose.foundation.layout.PaddingValues(12.dp), onClick = { set { it.copy(palette = p.id) } }, clickLabel = "Use ${p.name}") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    listOf(pc.violet5, pc.violet3, pc.peach5, pc.peach2).forEach { col ->
+                                        Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(col))
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    if (sel) Box(Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.violet5), contentAlignment = Alignment.Center) {
+                                        androidx.compose.material3.Icon(ZIcons.Check, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, color = c.text)
+                                Text(if (sel) "In use" else "Tap to try", style = MaterialTheme.typography.bodySmall, color = if (sel) c.violet5 else c.muted)
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -231,12 +275,15 @@ fun SecurityScreen() {
     var newPin by remember { mutableStateOf("") }
     var confirmWipeSetting by remember { mutableStateOf(false) }
     var confirmFullCard by remember { mutableStateOf(false) }
+    var confirmBioOff by remember { mutableStateOf(false) }
     val st = settings ?: return
     Screen("Security", "Encrypted on this phone with AES-256", onBack = { nav.popBackStack() }) {
         if (looksRooted()) item { ClayCard(Modifier.fillMaxWidth(), tone = Tone.PEACH) { Text("This phone looks rooted or modified. Your vault still works, but other apps may be able to read more than usual.", color = c.peachInk, style = MaterialTheme.typography.bodyMedium) } }
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 if (app.hw.hasStrongBiometric() && s.slot == Slot.MAIN) SwitchRow("Unlock with fingerprint", "PIN still works as a backup", bioOn) { on ->
+                    if (!on && !confirmBioOff) { confirmBioOff = true; return@SwitchRow }
+                    confirmBioOff = false
                     auth.request(if (on) "Turn on fingerprint unlock" else "Turn off fingerprint unlock") { u ->
                         if (u == null) return@request
                         if (!on) { app.keys.disableBiometric(); bioOn = false; Crypto.wipe(u.vaultKey); u.wipeFieldKey(); return@request }
@@ -303,6 +350,15 @@ fun SecurityScreen() {
         }
         item { Text("No internet permission, no analytics, no account. Screenshots are blocked and the keyboard is asked not to learn what you type.", style = MaterialTheme.typography.bodySmall, color = c.muted) }
     }
+    if (confirmBioOff) ConfirmDialog("Turn off fingerprint unlock?", "You'll open Zeus Vault with your PIN only. You can turn it on again here.", "Turn off",
+        onConfirm = {
+            auth.request("Turn off fingerprint unlock") { u ->
+                confirmBioOff = false
+                if (u == null) return@request
+                app.keys.disableBiometric(); bioOn = false; Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                snacks.show("Fingerprint unlock off")
+            }
+        }, onDismiss = { confirmBioOff = false })
     if (confirmWipeSetting) ConfirmDialog("Erase after 15 wrong PINs?", "If someone, or you, enters a wrong PIN 15 times, the vault and every attachment on this phone are erased for good. Only a backup can bring them back.", "Turn on",
         onConfirm = { confirmWipeSetting = false; scope.launch(Dispatchers.Main) { app.settings.update { it.copy(wipeAfterFailures = true) } } }, onDismiss = { confirmWipeSetting = false })
     if (confirmFullCard) ConfirmDialog("Store full card numbers?", "Full numbers are kept as secret fields: hidden, behind your fingerprint, never searched or printed.", "Store them",
@@ -445,7 +501,7 @@ fun NotificationsScreen() {
         ReminderScheduler.schedule(context, app.settings.current().reminderMinuteOfDay)
         Widgets.updateAll(context)
     }
-    Screen("Notifications and widgets", "Notices show no account or card numbers", onBack = { nav.popBackStack() }) {
+    Screen("Notifications", "And home screen widgets. Notices never show account or card numbers.", onBack = { nav.popBackStack() }) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 if (Build.VERSION.SDK_INT >= 33) Pill("Allow notifications", onClick = { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) })
@@ -462,6 +518,9 @@ fun NotificationsScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 Text("Home screen widgets", style = MaterialTheme.typography.titleMedium, color = c.text)
                 Text("Upcoming dues (2×2, 4×2) and Spending this month (4×2, 4×3). Long-press your home screen to add them.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                if (!st.hintsShown.contains("widgets")) com.zeusvault.ui.components.HintBubble("Tapping a widget opens Zeus Vault behind your lock, straight to dues or spending.") {
+                    scope.launch(Dispatchers.Main) { app.settings.update { it.copy(hintsShown = it.hintsShown + "widgets") } }
+                }
                 SwitchRow("Show amounts on widgets", "Off: amounts show as ₹ ••••", st.widgetsShowAmounts) { v -> update { it.copy(widgetsShowAmounts = v) } }
                 SwitchRow("Show widgets while the phone is locked", null, st.widgetsWhenLocked) { v -> update { it.copy(widgetsWhenLocked = v) } }
             }
@@ -572,6 +631,7 @@ fun ReportsScreen() {
                 if (kind == ReportKind.WHOLE || kind == ReportKind.SECTION || kind == ReportKind.CHOSEN) SwitchRow("Include passwords", "Off by default. Only in a password-locked PDF.", passwords) { passwords = it }
             }
         }
+        if (busy) item { com.zeusvault.ui.components.ProgressCard("Making your locked PDF", 0, 0, "Encrypting on this phone with AES-256") }
         made?.let { item { SuccessState("PDF ready", it) } }
         item { ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, icon = ZIcons.Pdf) { pw = "" } }
     }

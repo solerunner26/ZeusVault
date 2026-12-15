@@ -1,0 +1,102 @@
+package com.zeusvault.ui
+
+import android.graphics.Bitmap
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.zeusvault.core.crypto.Crypto
+import com.zeusvault.core.crypto.FieldCrypto
+import com.zeusvault.core.crypto.KdfParams
+import com.zeusvault.core.crypto.Slot
+import com.zeusvault.core.crypto.SoftwareHardwareKeys
+import com.zeusvault.core.data.FileStore
+import com.zeusvault.core.data.VaultDatabase
+import com.zeusvault.core.session.AppContainer
+import com.zeusvault.core.session.Session
+import com.zeusvault.ui.components.ClaySnackHost
+import com.zeusvault.ui.components.LocalSnacks
+import com.zeusvault.ui.components.Snacks
+import com.zeusvault.ui.theme.AppearanceSettings
+import com.zeusvault.ui.theme.ThemeMode
+import com.zeusvault.ui.theme.ZeusTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Design review on the PC: renders every screen with the sample family from the designs, in light
+ * and dark, into app/build/screenshots. Off by default; run with -Pscreenshots (see build.gradle).
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h914dp-xhdpi", application = android.app.Application::class)
+class ScreenshotTest {
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    @Test fun tour() {
+        assumeTrue(System.getProperty("zv.screenshots") == "true")
+        val ctx = rule.activity.applicationContext
+        val app = AppContainer(ctx, SoftwareHardwareKeys(), KdfParams.TEST)
+        val key = Crypto.randomBytes(32)
+        val db = VaultDatabase.inMemory(ctx)
+        val session = Session(Slot.MAIN, db, key, FieldCrypto.newKeyPair().publicKeyset, FileStore(File(ctx.filesDir, "att_test"), key), app.settings)
+        runBlocking { SampleFamily.seed(session, app) }
+        val out = File(System.getProperty("zv.shotDir") ?: "build/screenshots").apply { mkdirs() }
+        var mode by mutableStateOf(ThemeMode.LIGHT)
+        var palette by mutableStateOf("violet")
+        val auth = FreshAuth(rule.activity, app)
+        rule.setContent {
+            val host = remember { SnackbarHostState() }
+            val scope = rememberCoroutineScope()
+            ZeusTheme(AppearanceSettings(mode = mode, palette = palette)) {
+                CompositionLocalProvider(LocalApp provides app, LocalAuth provides auth, LocalSnacks provides remember { Snacks(host, scope) }, LocalSession provides session) {
+                    androidx.compose.foundation.layout.Box {
+                        MainNav()
+                        ClaySnackHost(host)
+                    }
+                }
+            }
+        }
+        for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            mode = m
+            for ((route, name) in SampleFamily.routes) {
+                app.pendingRoute.value = route
+                rule.waitUntil(5_000) { app.pendingRoute.value == null }
+                rule.mainClock.advanceTimeBy(2_000)
+                rule.waitForIdle()
+                val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+                File(out, "${name}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        // Every colour theme, on the screens that show the most colour.
+        for (p in com.zeusvault.ui.theme.Palettes.all) {
+            palette = p.id
+            for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+                mode = m
+                for ((route, name) in listOf("home" to "01_home", "expenses" to "03_expenses", "settings/appearance" to "60_appearance")) {
+                    app.pendingRoute.value = route
+                    rule.waitUntil(5_000) { app.pendingRoute.value == null }
+                    rule.mainClock.advanceTimeBy(2_000)
+                    rule.waitForIdle()
+                    val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+                    File(out, "theme_${p.id}_${name}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+        }
+        db.close()
+    }
+}

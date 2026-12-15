@@ -309,6 +309,94 @@ class ZeusUiTest {
         rule.waitText("Milk")
     }
 
+    @Test fun colourThemeCanBeChanged() {
+        readyVault()
+        launch()
+        rule.goHome()
+        rule.onNodeWithText("Me").tap()
+        rule.scrollToText("Appearance and haptics").tap()
+        rule.waitTag("palettes")
+        rule.scrollTo("palette_ocean").tap()
+        rule.waitUntil(10_000) { runBlocking { app.settings.current().appearance.palette } == "ocean" }
+        rule.scrollTo("palette_violet").tap()
+        rule.waitUntil(10_000) { runBlocking { app.settings.current().appearance.palette } == "violet" }
+    }
+
+    @Test fun vaultSectionsReorder() {
+        readyVault()
+        launch()
+        rule.goHome()
+        rule.onNodeWithText("Vault").tap()
+        rule.waitTag("tile_INSURANCE")
+        rule.onNodeWithContentDescription("Reorder sections").tap()
+        rule.waitTag("reorder_list")
+        rule.onNodeWithContentDescription("Move Passwords up").tap()
+        rule.waitUntil(10_000) { runBlocking { app.session.value!!.prefs.get("vault_order") }?.split(',')?.indexOf("PASSWORDS") == 8 }
+        rule.onNodeWithContentDescription("Done reordering").tap()
+        rule.waitTag("tile_PASSWORDS")
+    }
+
+    @Test fun customSecretFieldOnALogin() {
+        readyVault()
+        launch()
+        rule.goHome()
+        app.pendingRoute.value = "edit/login/0"
+        rule.waitTag("field_name")
+        rule.onNodeWithTag("field_name").performTextInput("HDFC NetBanking")
+        rule.scrollTo("custom_fields")
+        rule.onAllNodesWithText("New field name").onFirst().assertExists()
+        rule.onNode(hasContentDescription("New field name")).performTextInput("Security answer")
+        rule.onNode(hasContentDescription("Value")).performTextInput("Navrangpura")
+        rule.onNodeWithText("Add field").tap()
+        rule.waitText("Security answer (secret)")
+        rule.scrollTo("save").tap()
+        rule.waitText("Custom fields", 20_000)
+        rule.scrollToText("Security answer")
+        rule.onNodeWithContentDescription("Reveal Security answer").tap()
+        rule.waitText("Enter your PIN")
+        rule.typePin("2580")
+        rule.waitText("Navrangpura")
+    }
+
+    @Test fun markPaidFromHomeAndUndoFromPaidRecently() {
+        readyVault()
+        runBlocking {
+            app.session.value!!.records.save(RecordDraft(typeId = "life_insurance", fields = mapOf("holder" to "You", "company" to "LIC", "plan" to "LIC Jeevan Anand", "policy_no" to "1",
+                "premium" to "24580", "frequency" to "Yearly", "next_due" to java.time.LocalDate.now().plusDays(3).toString())))
+        }
+        launch()
+        rule.goHome()
+        rule.scrollTo("coming_up")
+        rule.onAllNodesWithText("Mark paid").onFirst().tap()
+        rule.waitText("marked paid")
+        app.pendingRoute.value = "reminders"
+        rule.waitTag("paid_recently")
+        rule.onAllNodesWithText("Undo").onFirst().tap()
+        rule.waitText("is due again")
+        rule.waitTag("due_This week")
+    }
+
+    @Test fun searchFilters() {
+        readyVault()
+        runBlocking {
+            val s = app.session.value!!
+            s.records.save(RecordDraft(typeId = "credit_card", fields = mapOf("holder" to "You", "bank" to "HDFC Bank", "last4" to "1184", "due_day" to "28")))
+            s.records.save(RecordDraft(typeId = "bank_account", fields = mapOf("bank" to "HDFC Bank", "holders" to "You", "account_no" to "7730")))
+        }
+        launch()
+        rule.goHome()
+        rule.onNodeWithText("Search").tap()
+        rule.waitTag("search_box")
+        rule.onNodeWithText("Search everything").assertExists()
+        rule.onNodeWithTag("search_box").performTextInput("hdfc")
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("HDFC Bank", substring = true).fetchSemanticsNodes().size == 2 }
+        // Only the card has a due date (its bill), so the account drops out.
+        rule.onNodeWithText("Has a due date").tap()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("HDFC Bank", substring = true).fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithText("Needs review").tap()
+        rule.waitText("Nothing matches these filters")
+    }
+
     @Test fun laterLaunchShowsShortSplashThenLock() {
         readyVault()
         app.lock()

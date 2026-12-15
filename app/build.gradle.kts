@@ -86,6 +86,12 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // ./gradlew testDebugUnitTest --tests "*ScreenshotTest" -Pscreenshots renders every screen to app/build/screenshots.
+            all {
+                it.systemProperty("zv.screenshots", project.hasProperty("screenshots").toString())
+                it.systemProperty("zv.shotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
+                it.maxHeapSize = "3g"
+            }
         }
         animationsDisabled = true
     }
@@ -155,6 +161,8 @@ dependencies {
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.work.testing)
     testImplementation(libs.org.json)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

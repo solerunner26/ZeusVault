@@ -76,6 +76,8 @@ fun HomeScreen() {
     val nav = LocalNav.current
     val c = Clay.colors
     val scope = rememberCoroutineScope()
+    val snacks = com.zeusvault.ui.components.LocalSnacks.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val today = remember { LocalDate.now() }
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
     val dues by remember(s) { s.reminders.dues(today) }.collectAsStateWithLifecycle(emptyList())
@@ -116,7 +118,7 @@ fun HomeScreen() {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("$greeting${profile?.get("first_name")?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.bodyMedium, color = c.muted)
-                    Text(if (open.isEmpty()) "Your vault is up to date" else "${open.size} due soon", style = MaterialTheme.typography.headlineMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(open.count { it.date <= today.plusDays(7) }.let { n -> if (n == 0) "Your vault is up to date" else "$n due this week" }, style = MaterialTheme.typography.headlineMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconAction(if (c.isDark) ZIcons.Moon else ZIcons.Sun, "Switch theme", tint = c.peach5) {
                     scope.launch(Dispatchers.Main) { app.settings.update { it.copy(appearance = it.appearance.copy(mode = if (c.isDark) ThemeMode.LIGHT else ThemeMode.DARK)) } }
@@ -203,6 +205,39 @@ fun HomeScreen() {
                 }
             }
         }
+        if (open.isNotEmpty()) {
+            item { SectionHeader("Coming up", open.size.coerceAtMost(5), "All") { nav.navigate("reminders") } }
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("coming_up")) {
+                    open.take(5).forEachIndexed { i, d ->
+                        if (i > 0) com.zeusvault.ui.components.Divider()
+                        DueRow(d, today, onPaid = {
+                            scope.launch(Dispatchers.Main) {
+                                s.reminders.markPaid(d.key); app.refreshAll()
+                                snacks.undo("${d.title} marked paid", onUndo = { s.reminders.undo(d.key); app.refreshAll() })
+                            }
+                        }, onSnooze = null, onPay = null, onOpen = { if (d.source == "record") nav.navigate("record/${d.sourceId}") else nav.navigate("reminders") })
+                    }
+                }
+            }
+        }
+        settings?.let { st -> if (!st.batteryPromptShown && !ReliableReminders.ignoring(context)) item {
+            ClayCard(Modifier.fillMaxWidth().testTag("battery_card"), tone = Tone.VIOLET_TINT) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBlob(ZIcons.Bell, size = 40.dp, iconSize = 20.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Keep reminders on time", style = MaterialTheme.typography.titleMedium, color = c.text)
+                }
+                Text(ReliableReminders.advice(), style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClayButton("Allow") {
+                        scope.launch(Dispatchers.Main) { app.settings.update { it.copy(batteryPromptShown = true) } }
+                        ReliableReminders.open(context, app)
+                    }
+                    ClayButton("Not now", secondary = true) { scope.launch(Dispatchers.Main) { app.settings.update { it.copy(batteryPromptShown = true) } } }
+                }
+            }
+        } }
         if (list.size <= 1) item {
             ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
                 Text("Start with your bank accounts and insurance", style = MaterialTheme.typography.titleLarge, color = c.text)
@@ -271,3 +306,27 @@ private fun MiniTile(modifier: Modifier, icon: androidx.compose.ui.graphics.vect
 
 fun Modifier.clickableNoRipple(label: String? = null, onClick: () -> Unit): Modifier =
     this.clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+
+
+/**
+ * Some phones stop background alarms unless the app is excluded from battery optimisation; Xiaomi,
+ * Oppo, Vivo, Realme and OnePlus also need an extra autostart setting.
+ */
+object ReliableReminders {
+    private val strictBrands = setOf("xiaomi", "redmi", "poco", "oppo", "vivo", "realme", "oneplus", "iqoo")
+
+    fun ignoring(context: android.content.Context): Boolean =
+        context.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+    fun advice(brand: String = android.os.Build.MANUFACTURER): String {
+        val base = "Allow Zeus Vault to run in the background so premium, EMI and card bill reminders arrive on the day."
+        return if (brand.lowercase() in strictBrands) "$base On ${brand.replaceFirstChar { it.uppercase() }} phones, also turn on Autostart for Zeus Vault in the phone's app settings." else base
+    }
+
+    fun open(context: android.content.Context, app: com.zeusvault.core.session.AppContainer) {
+        app.autoLock.suspended = true
+        runCatching {
+            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${context.packageName}")))
+        }
+    }
+}

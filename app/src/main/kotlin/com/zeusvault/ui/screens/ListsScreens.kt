@@ -25,6 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -171,10 +174,12 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
     var paid by remember { mutableStateOf("") }
     var match by remember { mutableStateOf<ExpenseEntity?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var photoId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(id) {
         if (id != 0L) s.lists.wish(id)?.let { w ->
             item = w; name = w.name; links.clear(); JSONArray(w.linksJson).let { a -> for (i in 0 until a.length()) links += a.getString(i) }
             seen = w.priceSeenPaise?.fromPaise()?.toPlainString() ?: ""; target = w.targetPaise?.fromPaise()?.toPlainString() ?: ""
+            photoId = w.photoAttachmentId
             priority = w.priority; plannedFor = w.plannedFor ?: ""; plannedDate = w.plannedDate ?: ""; remindDays = (w.remindDaysBefore ?: 3).toString(); notes = w.notes ?: ""
         } else if (name.isBlank() && links.isNotEmpty()) Wishlist.nameFromLink(links.first())?.let { name = it }
     }
@@ -183,6 +188,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WishPhoto(photoId) { photoId = it }
                     ClayField("Name *", name, { name = it }, hint = "Soundbar", testTag = "wish_name")
                     links.forEach { l -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(l, Modifier.weight(1f).clickableNoRipple("Open in store") { app.autoLock.suspended = true; runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } }, color = c.violet5, maxLines = 1)
@@ -226,7 +232,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
                         s.lists.putWish((w ?: WishItemEntity(name = name, createdAt = System.currentTimeMillis())).copy(
                             name = name.trim(), linksJson = JSONArray(links.toList()).toString(),
                             priceSeenPaise = Fmt.parseMoney(seen)?.toPaise(), priceSeenDate = if (Fmt.parseMoney(seen)?.toPaise() != w?.priceSeenPaise) LocalDate.now().toString() else w?.priceSeenDate,
-                            targetPaise = Fmt.parseMoney(target)?.toPaise(), priority = priority, plannedFor = plannedFor.ifBlank { null },
+                            targetPaise = Fmt.parseMoney(target)?.toPaise(), priority = priority, plannedFor = plannedFor.ifBlank { null }, photoAttachmentId = photoId,
                             plannedDate = plannedDate.takeIf { Fmt.date(it) != null }, remindDaysBefore = remindDays.toIntOrNull(), notes = notes.ifBlank { null },
                         ))
                         app.refreshAll(); snacks.show("Saved")
@@ -368,5 +374,37 @@ fun MoneyLentScreen() {
             }
         }
         Fab("Add money lent", { nav.navigate("edit/money_lent/0") }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 30.dp))
+    }
+}
+
+
+/** Camera, gallery or screenshot; stored encrypted like any attachment, never in the gallery. */
+@Composable
+private fun WishPhoto(attachmentId: Long?, onChange: (Long?) -> Unit) {
+    val app = LocalApp.current
+    val s = LocalSession.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(attachmentId) {
+        bmp = attachmentId?.let { id -> s.db.attachments().get(id)?.let { a -> runCatching { s.files.read(a.fileName).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() } }
+    }
+    fun save(b: android.graphics.Bitmap) = scope.launch(Dispatchers.Main) {
+        val name = s.files.newName()
+        val size = s.files.write(name, com.zeusvault.scan.ImageOps.jpeg(b, maxSide = 1200))
+        onChange(s.db.attachments().insert(com.zeusvault.core.data.AttachmentEntity(recordId = null, name = "Wishlist photo", mime = "image/jpeg", fileName = name, kind = "photo", size = size, createdAt = System.currentTimeMillis())))
+    }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { readBitmap(context, it) }?.let(::save) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { b -> app.autoLock.suspended = false; b?.let(::save) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val b = bmp
+        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), "Item photo", Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else com.zeusvault.ui.components.IconBlob(ZIcons.Image, peach = true, size = 72.dp, iconSize = 30.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("Take photo", onClick = { app.autoLock.suspended = true; camera.launch(null) })
+            Pill("Gallery or screenshot", onClick = { gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+            if (b != null) Pill("Remove photo", peach = true, onClick = { onChange(null) })
+        }
     }
 }

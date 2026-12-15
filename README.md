@@ -20,7 +20,8 @@ permission** at all.
 | **Documents** | In-app camera scanner with live edge detection and auto-capture, crop and perspective fix, filters, front/back pages, CVV found and covered automatically, on-device OCR to fill fields, expiry reminders; viewer behind fresh auth. |
 | **Reports and backup** | AES-256 password-locked PDFs (whole vault, a section, chosen records, expenses, wishlist, emergency sheet); encrypted `.uvault` backup locked by your recovery words or a backup password; CSV export behind a warning. |
 | **Widgets** | Upcoming dues (2×2, 4×2) and Spending this month (4×2, 4×3), amounts hidden by default, optional hiding while the phone is locked. |
-| **Look and feel** | Claymorphism in violet and peach, Nunito, automatic day/night by time of day, press squish with haptics, animated amounts, staggered entrances, feature showcase splash, accessible labels throughout. |
+| **Look and feel** | Claymorphism with six colour themes (Violet & Peach, Ocean & Coral, Forest & Amber, Rose & Plum, Midnight & Gold, Graphite & Sky), each with day and night versions checked for WCAG contrast; automatic day/night by time of day; Nunito; press squish with haptics; animated amounts; staggered entrances; feature showcase splash; reorderable Vault sections; accessible labels and 48 dp touch targets throughout. |
+| **Feedback** | Snackbars with Undo (delete, mark paid), "Paid recently" with undo for SMS auto-matches, progress cards and system notifications for SMS import and long jobs, first-use hints, inline validation on every field, confirmations before anything destructive, a 30-day backup reminder, and a first-run prompt to keep reminders reliable on strict phone brands. |
 
 ## Security design
 
@@ -50,6 +51,7 @@ Uses the Android Studio JDK and SDK (compile SDK 37).
 ./gradlew connectedDebugAndroidTest     # UI tests on a connected phone or emulator
 ./gradlew connectedStagingAndroidTest -PtestBuildType=staging   # UI tests on the R8-minified build
 ./gradlew assembleRelease               # signed release APK (arm64)
+./gradlew testDebugUnitTest --tests "*ScreenshotTest" -Pscreenshots   # renders every screen, light/dark/all themes, to app/build/screenshots
 ```
 
 ### Release signing

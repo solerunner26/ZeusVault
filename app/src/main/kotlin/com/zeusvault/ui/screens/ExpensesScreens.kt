@@ -101,10 +101,9 @@ fun ExpensesScreen() {
     val list = month
     Box(Modifier.fillMaxSize()) {
         Screen("Expenses", "Logged from your bank SMS", actions = {
-            Pill("◀", onClick = { ym = ym.minusMonths(1) }); Spacer(Modifier.width(6.dp))
-            Pill(Fmt.monthYear(ym)); Spacer(Modifier.width(6.dp))
-            Pill("▶", onClick = { if (ym < YearMonth.now()) ym = ym.plusMonths(1) })
+            IconAction(ZIcons.Plus, "Add an expense") { nav.navigate("expense/0") }
         }) {
+            item { com.zeusvault.ui.components.MonthSwitcher(Fmt.monthYear(ym), { ym = ym.minusMonths(1) }, if (ym < YearMonth.now()) ({ ym = ym.plusMonths(1) }) else null) }
             if (list == null) { item { SkeletonRows() }; return@Screen }
             val (spent, received) = s.expenses.totals(list)
             val (prevSpent, _) = s.expenses.totals(prev)
@@ -223,7 +222,6 @@ fun ExpensesScreen() {
                 }
             }
         }
-        Fab("Add an expense", { nav.navigate("expense/0") }, Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 110.dp))
     }
 }
 
@@ -246,6 +244,8 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
     var note by remember { mutableStateOf("") }
     var transfer by remember { mutableStateOf(false) }
+    var accountId by remember { mutableStateOf<Long?>(null) }
+    val accounts by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
     var splitting by remember { mutableStateOf(false) }
     val parts = remember { mutableStateListOf<Pair<String, String>>() }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -253,11 +253,11 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
     LaunchedEffect(id) {
         if (id != 0L) s.expenses.get(id)?.let { e ->
             existing = e; amount = e.amountPaise.fromPaise().toPlainString(); payee = e.payee; category = e.category; method = e.method
-            direction = e.direction; date = e.timestamp.toLocalDate().toString(); note = e.note ?: ""; transfer = e.isTransfer
+            direction = e.direction; date = e.timestamp.toLocalDate().toString(); note = e.note ?: ""; transfer = e.isTransfer; accountId = e.accountRecordId
         }
     }
     val e = existing
-    Screen(if (id == 0L) when (mode) { "cash" -> "Add a cash spend"; "cash_in" -> "Cash received"; else -> "Add an expense" } else payee.ifBlank { "Expense" }, e?.let { "From ${it.source.lowercase()} · ${Brands.byKey(it.bankKey)?.name ?: it.sourceLabel()}" } ?: "Cash or any manual spend", onBack = { nav.popBackStack() }, bottomPadding = false) {
+    Screen(if (id == 0L) when (mode) { "cash" -> "Add a cash spend"; "cash_in" -> "Cash received"; else -> "Add an expense" } else payee.ifBlank { "Expense" }, e?.let { "From ${if (it.source == "SMS") "SMS" else it.source.lowercase()} · ${Brands.byKey(it.bankKey)?.name ?: it.sourceLabel()}" } ?: "Cash or any manual spend", onBack = { nav.popBackStack() }, bottomPadding = false) {
         if (e?.needsReview == true) item { Pill("The parser was unsure about this one. Check and save.", peach = true) }
         item {
             ClayCard(Modifier.fillMaxWidth()) {
@@ -277,6 +277,16 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
                     }
                     ClayField("Date (YYYY-MM-DD)", date, { date = it }, error = if (Fmt.date(date) == null) "Use YYYY-MM-DD" else null)
                     ClayField("Note", note, { note = it })
+                    val linkable = accounts.filter { it.type.id in setOf("bank_account", "credit_card", "debit_card") }
+                    if (linkable.isNotEmpty() && method != "CASH") {
+                        Text(if (accountId == null && e?.source == "SMS") "Link account: this alert didn't match a saved account or card" else "Account or card", style = MaterialTheme.typography.labelMedium, color = if (accountId == null && e?.source == "SMS") c.peachInk else c.muted)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            linkable.forEach { r ->
+                                val label = r.title + ((r["last4"] ?: r["account_no"]?.takeLast(4))?.let { " ··$it" } ?: "")
+                                Pill(label, selected = accountId == r.id, onClick = { accountId = if (accountId == r.id) null else r.id })
+                            }
+                        }
+                    }
                     SwitchRow("Transfer between my own accounts", "Not counted as spending", transfer) { transfer = it }
                     if (e != null) Text("Changing the category or payee name teaches the app: every entry from ${e.payee} follows.", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 }
@@ -310,10 +320,14 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
                     val d = Fmt.date(date)
                     if (amt == null || amt.signum() <= 0 || payee.isBlank() || d == null) return@ClayButton
                     scope.launch(Dispatchers.Main) {
-                        if (e == null) s.expenses.addManual(amt, payee, category, method, d, note.ifBlank { null }, direction)
+                        val acct = accountId?.let { id -> accounts.firstOrNull { it.id == id } }
+                        val acctBank = acct?.let { com.zeusvault.core.brand.Brands.match(it[it.type.brandKey ?: "bank"])?.key }
+                        val acctLast4 = acct?.let { it["last4"] ?: it["account_no"]?.takeLast(4) }
+                        if (e == null) s.expenses.addManual(amt, payee, category, method, d, note.ifBlank { null }, direction, accountId)
                         else s.expenses.update(e.copy(amountPaise = amt.toPaise(), payee = payee.trim(), category = category, method = method, direction = direction,
                             timestamp = d.atTime(e.timestamp.toLocalDate().let { java.time.LocalTime.NOON }).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli().takeIf { d != e.timestamp.toLocalDate() } ?: e.timestamp,
-                            note = note.ifBlank { null }, isTransfer = transfer))
+                            note = note.ifBlank { null }, isTransfer = transfer, accountRecordId = accountId,
+                            bankKey = acctBank ?: e.bankKey, last4 = acctLast4 ?: e.last4))
                         app.checkBudgets(s)
                         app.refreshAll()
                         snacks.show("Saved")
@@ -378,10 +392,10 @@ fun BudgetsScreen() {
                         }
                         ProgressTrack(l.percent / 100f, peach = l.aheadOfPace || l.percent >= 100)
                         if (l.rolloverIn.signum() > 0) Text("Includes ${Fmt.money(l.rolloverIn)} rolled over", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                        Text("Edit", color = c.violet5, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickableNoRipple("Edit ${l.category} budget") {
+                        Pill("Edit ${l.category} budget", onClick = {
                             val b = budgets.first { it.category == l.category }
                             editing = l.category; limit = b.limitPaise.fromPaise().toPlainString(); a1 = b.alert1.toString(); a2 = b.alert2.toString(); rollover = b.rollover
-                        }.padding(top = 4.dp))
+                        })
                     }
                 }
             }
@@ -428,7 +442,7 @@ fun PayeeRulesScreen() {
     val rules by remember(s) { s.expenses.rules() }.collectAsStateWithLifecycle(emptyList())
     Screen("Payee rules", "Learned from your corrections", onBack = { nav.popBackStack() }) {
         if (rules.isEmpty()) item { EmptyState(ZIcons.Wand, "No rules yet", "Change an expense's category or payee and the app remembers it for that payee.") }
-        item {
+        if (rules.isNotEmpty()) item {
             ClayCard(Modifier.fillMaxWidth()) {
                 rules.forEach { r ->
                     RecordRow(r.displayName ?: r.payeeKey, listOfNotNull(r.category?.let { "→ $it" }, if (r.isTransfer) "transfer" else null).joinToString(" · "), brand = r.displayName ?: r.payeeKey) {

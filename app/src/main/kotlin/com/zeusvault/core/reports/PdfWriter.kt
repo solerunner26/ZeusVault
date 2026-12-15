@@ -23,7 +23,7 @@ object PdfWriter {
     private const val MARGIN = 48f
     private const val LINE = 15f
 
-    fun write(context: Context, doc: ReportDoc, password: String): ByteArray {
+    fun write(context: Context, doc: ReportDoc, password: String?): ByteArray {
         PDFBoxResourceLoader.init(context.applicationContext)
         PDDocument().use { pdf ->
             val fonts = loadFonts(context, pdf)
@@ -40,10 +40,12 @@ object PdfWriter {
                 }
             }
             w.close()
-            val perms = AccessPermission().apply { setCanModify(false); setCanExtractContent(false) }
-            val policy = StandardProtectionPolicy(password + "#owner" + System.nanoTime(), password, perms)
-            policy.encryptionKeyLength = 256
-            pdf.protect(policy)
+            if (password != null) {
+                val perms = AccessPermission().apply { setCanModify(false); setCanExtractContent(false) }
+                val policy = StandardProtectionPolicy(password + "#owner" + System.nanoTime(), password, perms)
+                policy.encryptionKeyLength = 256
+                pdf.protect(policy)
+            }
             return ByteArrayOutputStream().use { pdf.save(it); it.toByteArray() }
         }
     }

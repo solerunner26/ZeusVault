@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -95,6 +97,7 @@ import com.zeusvault.ui.components.SkeletonRows
 import com.zeusvault.ui.components.SwitchRow
 import com.zeusvault.ui.components.Tone
 import com.zeusvault.ui.components.ZIcons
+import com.zeusvault.ui.components.plural
 import com.zeusvault.ui.theme.Clay
 import com.zeusvault.ui.theme.Haptic
 import com.zeusvault.ui.theme.rememberHaptics
@@ -129,6 +132,9 @@ fun VaultScreen() {
     val nav = LocalNav.current
     val c = Clay.colors
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
+    val orderPref by remember(s) { s.prefs.observe("vault_order") }.collectAsStateWithLifecycle(null)
+    var reordering by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val wishes by remember(s) { s.lists.wishes() }.collectAsStateWithLifecycle(emptyList())
     val shop by remember(s) { s.lists.shop() }.collectAsStateWithLifecycle(emptyList())
     val list = records
@@ -140,10 +146,36 @@ fun VaultScreen() {
         return types.count { t -> list.any { it.type.id == t.id } } / types.size.toFloat()
     }
     val sub: Map<Category, String> = mapOf(
-        Category.BANKING to listOf("bank_account" to "accounts", "credit_card" to "cards", "locker" to "lockers", "upi_id" to "UPI IDs").map { (t, l) -> "${list?.count { it.type.id == t } ?: 0} $l" }.joinToString(" · "),
+        Category.BANKING to listOf("bank_account" to "account", "credit_card" to "card", "locker" to "locker", "upi_id" to "UPI ID").map { (t, l) -> plural(list?.count { it.type.id == t } ?: 0, l) }.joinToString(" · "),
     )
-    Screen("Vault", "${list?.size ?: 0} records in 10 sections", actions = { IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") } }) {
+    val defaultOrder = Category.booklet.drop(1) + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
+    val ordered = VaultOrder.apply(orderPref, defaultOrder)
+    Screen("Vault", list?.let { "${plural(it.size, "record")} in 10 sections" } ?: "Opening your vault…", actions = {
+        IconAction(if (reordering) ZIcons.Check else ZIcons.Filter, if (reordering) "Done reordering" else "Reorder sections") { reordering = !reordering }
+        Spacer(Modifier.width(8.dp))
+        IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") }
+    }) {
         if (list == null) { item { SkeletonRows() }; return@Screen }
+        if (reordering) {
+            item { Text("Move the sections you use most to the top.", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("reorder_list")) {
+                    ordered.forEachIndexed { i, cat ->
+                        RecordRow(cat.title, plural(count(cat), "record"), icon = iconFor(cat)) {
+                            IconAction(ZIcons.Back, "Move ${cat.title} up", Modifier.graphicsLayer { rotationZ = 90f }) {
+                                if (i > 0) scope.launch(Dispatchers.Main) { s.prefs.put("vault_order", VaultOrder.encode(VaultOrder.move(ordered, i, i - 1))) }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            IconAction(ZIcons.Back, "Move ${cat.title} down", Modifier.graphicsLayer { rotationZ = -90f }) {
+                                if (i < ordered.lastIndex) scope.launch(Dispatchers.Main) { s.prefs.put("vault_order", VaultOrder.encode(VaultOrder.move(ordered, i, i + 1))) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { Pill("Reset to the booklet order", onClick = { scope.launch(Dispatchers.Main) { s.prefs.remove("vault_order") } }) }
+            return@Screen
+        }
         item {
             ClayCard(Modifier.fillMaxWidth().testTag("tile_BANKING"), tone = Tone.HERO, onClick = { nav.navigate("category/BANKING") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,8 +193,7 @@ fun VaultScreen() {
                 }
             }
         }
-        val rest = Category.booklet.drop(1) + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
-        rest.chunked(2).forEach { pair ->
+        ordered.chunked(2).forEach { pair ->
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     pair.forEach { cat ->
@@ -174,7 +205,7 @@ fun VaultScreen() {
                             }
                             Spacer(Modifier.weight(1f))
                             Text(cat.title, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${count(cat)} records", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            Text(plural(count(cat), "record"), style = MaterialTheme.typography.bodySmall, color = c.muted)
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -216,7 +247,7 @@ fun CategoryScreen(cat: Category) {
     var person by remember { mutableStateOf<String?>(null) }
     val people by remember(s) { s.records.people() }.collectAsStateWithLifecycle(emptyMap())
     val list = records
-    Screen(cat.title, "${list?.size ?: 0} records · ${cat.blurb}", onBack = { nav.popBackStack() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
+    Screen(cat.title, "${plural(list?.size ?: 0, "record")} · ${cat.blurb}", onBack = { nav.popBackStack() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
         if (cat == Category.PLANNING) {
             planningPages.groupBy { it.first }.forEach { (group, pages) ->
                 item { SectionHeader(group) }
@@ -228,7 +259,7 @@ fun CategoryScreen(cat: Category) {
             }
         }
         if (list == null) { item { SkeletonRows() }; return@Screen }
-        item {
+        if (cat != Category.PLANNING) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChipRow(listOf("Name", "Date", "Amount"), sort) { sort = it }
                 val holders = list.mapNotNull { r -> (r.belongsTo ?: r.type.holderKey?.let { r[it] }) }.distinct()
@@ -297,7 +328,7 @@ fun AddPicker(cat: Category?) {
                 ClayCard(Modifier.fillMaxWidth()) {
                     types.forEach { t ->
                         val existing = if (t.single) records.firstOrNull { it.type.id == t.id } else null
-                        RecordRow(t.title, if (existing != null) "Already added, tap to open" else t.section, icon = iconFor(c), onClick = {
+                        RecordRow(t.title, if (existing != null) "Already added, tap to open" else t.fields.filter { !it.more }.take(3).joinToString(", ") { it.label.lowercase() }.replaceFirstChar { it.uppercase() } + "…", icon = iconFor(c), onClick = {
                             nav.navigate(if (existing != null) "record/${existing.id}" else "edit/${t.id}/0") { popUpTo("add") { inclusive = true } }
                         })
                     }
@@ -359,7 +390,7 @@ fun RecordDetail(id: Long) {
         haptics(Haptic.SUCCESS)
     }
 
-    val due = remember(r) { com.zeusvault.core.domain.DueEngine.compute(listOf(r), emptyList(), emptyList(), emptyList(), emptyList(), LocalDate.now(), System.currentTimeMillis()).firstOrNull() }
+    val due = remember(r) { com.zeusvault.core.domain.DueEngine.compute(listOf(r), emptyList(), emptyList(), emptyList(), emptyList(), LocalDate.now(), System.currentTimeMillis()).firstOrNull { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), it.date) <= 30 } }
     val backLinks = all.filter { o -> o.id != id && o.type.fields.any { f -> (f.type == FieldType.LINK && o[f.key] == People.link(id)) } }
     val loginFor = all.filter { it.type.id == "login" && it["linked"] == People.link(id) }
 
@@ -420,7 +451,7 @@ fun RecordDetail(id: Long) {
                                     FieldType.EMAIL -> IconAction(ZIcons.Mail, "Email") { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$raw"))) } }
                                     FieldType.LINK -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open linked record") { nav.navigate("record/$lid") } }
                                     FieldType.PERSON -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open person") { nav.navigate("record/$lid") } }
-                                    else -> if (f.check != null || f.key.endsWith("_no") || f.key == "ifsc" || f.key == "upi") {
+                                    else -> if ((f.check != null && f.check !in setOf(com.zeusvault.core.schema.Check.DAY_OF_MONTH, com.zeusvault.core.schema.Check.MONTH_YEAR)) || f.key.endsWith("_no") || f.key == "ifsc" || f.key == "upi") {
                                         IconAction(ZIcons.Copy, "Copy ${f.label}") { SecureClipboard.copy(context, "zv:${f.label}", raw, sensitive = false); snacks.show("Copied") }
                                     }
                                 }
@@ -428,6 +459,25 @@ fun RecordDetail(id: Long) {
                         }
                     }
                 }
+            }
+        }
+        val customDefs = CustomFields.parse(r["custom"])
+        if (customDefs.isNotEmpty()) item {
+            ClayCard(Modifier.fillMaxWidth()) {
+                Text("Custom fields", style = MaterialTheme.typography.titleSmall, color = c.muted)
+                customDefs.forEach { d ->
+                    if (d.secret) FieldLine(d.label, revealed[d.key] ?: "••••••••", mono = true) {
+                        IconAction(if (revealed.containsKey(d.key)) ZIcons.EyeOff else ZIcons.Eye, "Reveal ${d.label}") { if (revealed.containsKey(d.key)) revealed.remove(d.key) else reveal(d.key, false) }
+                        Spacer(Modifier.width(8.dp))
+                        IconAction(ZIcons.Copy, "Copy ${d.label}") { reveal(d.key, true) }
+                    } else r[d.key]?.let { v -> FieldLine(d.label, v) { IconAction(ZIcons.Copy, "Copy ${d.label}") { SecureClipboard.copy(context, "zv:${d.label}", v); snacks.show("Copied. Clears in 30 s") } } }
+                }
+            }
+        }
+        val hasSecrets = stored.isNotEmpty() || customDefs.any { it.secret }
+        if (hasSecrets && settings?.hintsShown?.contains("reveal") == false) item {
+            HintBubble("Tap the eye to reveal. It hides again after 30 seconds. Copied values clear from the clipboard after 30 seconds too.") {
+                scope.launch(Dispatchers.Main) { app.settings.update { it.copy(hintsShown = it.hintsShown + "reveal") } }
             }
         }
         if (r.type.id == "money_lent") {
@@ -605,6 +655,7 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
     val type = remember(typeId) { Registry.type(typeId) }
     val values = remember { mutableStateMapOf<String, String>() }
     val secretValues = remember { mutableStateMapOf<String, String>() }
+    val removedSecrets = remember { mutableStateListOf<String>() }
     val common = remember { mutableStateMapOf<String, String>() }
     var loaded by remember { mutableStateOf(id == 0L) }
     var more by remember { mutableStateOf(false) }
@@ -631,6 +682,13 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         loaded = true
     }
 
+    // A bank's own handle (@sbi, @hdfcbank…) suggests the saved account at that bank; app handles don't.
+    LaunchedEffect(values["upi"], all) {
+        if (typeId != "upi_id" || !values["account"].isNullOrBlank()) return@LaunchedEffect
+        val bank = Brands.bankForUpiHandle(values["upi"] ?: "") ?: return@LaunchedEffect
+        all.filter { it.type.id == "bank_account" && Brands.match(it["bank"])?.key == bank.key }.singleOrNull()?.let { values["account"] = People.link(it.id) }
+    }
+
     fun errorFor(f: FieldDef): String? {
         val v = if (f.secret) secretValues[f.key] ?: "" else values[f.key] ?: ""
         if (f.required && v.isBlank() && !(f.secret && f.key in storedSecrets)) return if (showErrors) "${f.label} is needed" else null
@@ -647,7 +705,7 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         val newId = s.records.save(
             RecordDraft(
                 id = id.takeIf { it != 0L }, typeId = typeId, fields = values.toMap(),
-                secrets = secretValues.filterValues { it.isNotEmpty() }.mapValues { it.value },
+                secrets = secretValues.filterValues { it.isNotEmpty() }.mapValues<String, String, String?> { it.value } + removedSecrets.associateWith { null },
                 belongsTo = common["belongsTo"]?.takeIf { it.isNotBlank() }, docLocation = common["docLocation"]?.takeIf { it.isNotBlank() },
                 lastChecked = common["lastChecked"]?.takeIf { Fmt.date(it) != null }, nextReview = common["nextReview"]?.takeIf { Fmt.date(it) != null },
                 notes = common["notes"]?.takeIf { it.isNotBlank() }, tags = common["tags"] ?: "", refCode = common["refCode"],
@@ -680,6 +738,9 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         }
         item {
             Text(if (more) "Fewer details" else "More details", color = c.violet5, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { more = !more }.padding(10.dp).testTag("more_details"))
+        }
+        if (type.category == Category.PASSWORDS) item {
+            CustomFieldsEditor(values, secretValues, removedSecrets, storedSecrets)
         }
         if (more) item {
             ClayCard(Modifier.fillMaxWidth()) {
@@ -794,7 +855,7 @@ private fun FieldEditor(
         }
         f.type == FieldType.BRAND -> Column {
             Row(verticalAlignment = Alignment.Bottom) {
-                BrandTile(v.ifBlank { null }, 44.dp, f.label)
+                if (v.isBlank()) IconBlob(ZIcons.Bank, size = 44.dp, iconSize = 20.dp) else BrandTile(v, 44.dp, v)
                 Spacer(Modifier.width(10.dp))
                 ClayField(label, v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint, testTag = "field_${f.key}")
             }
@@ -861,35 +922,152 @@ fun SearchScreen() {
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<com.zeusvault.core.data.SearchHit>>(emptyList()) }
     var filter by remember { mutableStateOf("All") }
+    var person by remember { mutableStateOf<String?>(null) }
     val recentFlow by remember(s) { s.prefs.observe("recent_searches") }.collectAsStateWithLifecycle(null)
+    val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
+    val dues by remember(s) { s.reminders.dues(LocalDate.now()) }.collectAsStateWithLifecycle(emptyList())
+    val review by remember(s) { s.expenses.needsReview() }.collectAsStateWithLifecycle(emptyList())
     val recent = recentFlow?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+    val people = remember(records) { s.records.peopleOf(records) }
     LaunchedEffect(q) {
         delay(150)
         results = if (q.isBlank()) emptyList() else s.records.search(q)
     }
+    val byId = remember(records) { records.associateBy { it.id } }
+    val withDue = remember(dues) { dues.filter { it.source == "record" }.map { it.sourceId }.toSet() }
+    val reviewIds = remember(review) { review.map { it.id }.toSet() }
+    fun idOf(h: com.zeusvault.core.data.SearchHit) = h.ref.substringAfter(':').toLongOrNull()
+    fun belongs(h: com.zeusvault.core.data.SearchHit, p: String): Boolean {
+        val r = idOf(h)?.let { byId[it] } ?: return false
+        return r.belongsTo == p || r.type.fields.any { f -> (f.type == FieldType.PERSON || f.type == FieldType.PEOPLE) && People.list(r[f.key]).contains(p) }
+    }
+    val filtered = results.filter { h ->
+        when (filter) {
+            "Has a due date" -> h.kind == "record" && idOf(h) in withDue
+            "Needs review" -> h.kind == "expense" && idOf(h) in reviewIds
+            else -> true
+        } && (person == null || belongs(h, person!!))
+    }
     fun catLabel(code: String) = if (code == "EXPENSES") "Expenses" else runCatching { Category.valueOf(code).title }.getOrDefault(code)
-    val groups = results.groupBy { catLabel(it.category) }
+    val groups = filtered.groupBy { catLabel(it.category) }
+    val terms = q.lowercase().split(Regex("[^\\p{L}\\p{N}@.]+")).filter { it.isNotBlank() }
+    fun highlight(text: String) = androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        terms.forEach { t ->
+            var i = text.lowercase().indexOf(t)
+            while (i >= 0) {
+                addStyle(androidx.compose.ui.text.SpanStyle(color = c.violet5, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), i, i + t.length)
+                i = text.lowercase().indexOf(t, i + t.length)
+            }
+        }
+    }
     Screen("Search", "Secret fields are never searched") {
         item { ClayField("Search", q, { q = it }, hint = "hdfc, LIC, Meera, IFSC…", testTag = "search_box") }
-        if (q.isBlank() && recent.isNotEmpty()) {
-            item { SectionHeader("Recent searches") }
-            item { ChipRow(recent, null) { q = it } }
+        item { ChipRow(listOf("All", "Has a due date", "Needs review"), filter) { filter = it } }
+        if (people.isNotEmpty()) item {
+            ChipRow(listOf("Anyone") + people.values.toList(), person?.let { people[it] } ?: "Anyone") { sel -> person = people.entries.firstOrNull { it.value == sel }?.key }
         }
-        if (results.isNotEmpty()) item { ChipRow(listOf("All ${results.size}") + groups.map { "${it.key} ${it.value.size}" }, if (filter == "All") "All ${results.size}" else groups[filter]?.let { "$filter ${it.size}" }) { sel -> filter = if (sel.startsWith("All")) "All" else sel.substringBeforeLast(' ') } }
-        if (q.isNotBlank() && results.isEmpty()) item { EmptyState(ZIcons.Search, "Nothing found", "Try a bank, a person or part of a number.") }
-        groups.filter { filter == "All" || it.key == filter }.forEach { (g, hits) ->
+        if (q.isBlank()) {
+            if (recent.isNotEmpty()) {
+                item { SectionHeader("Recent searches", action = "Clear") { scope.launch(Dispatchers.Main) { s.prefs.remove("recent_searches") } } }
+                item { ChipRow(recent, null) { q = it } }
+            }
+            item { EmptyState(ZIcons.Search, "Search everything", "Banks, policies, people, account endings, IFSC codes and expenses. Passwords and other secret fields are never searched.") }
+            return@Screen
+        }
+        if (filtered.isEmpty()) item { EmptyState(ZIcons.Search, "Nothing found", if (results.isNotEmpty()) "Nothing matches these filters. Try All or Anyone." else "Try a bank, a person or part of a number.") }
+        groups.forEach { (g, hits) ->
             item { SectionHeader(g, hits.size) }
             item {
                 ClayCard(Modifier.fillMaxWidth()) {
                     hits.forEach { h ->
-                        RecordRow(h.title, h.snippet.takeIf { it.isNotBlank() }?.let { "…$it…" }, brand = h.title, onClick = {
-                            scope.launch(Dispatchers.Main) { s.prefs.put("recent_searches", (listOf(q) + recent.filter { it != q }).take(6).joinToString("\n")) }
-                            val (kind, idStr) = h.ref.split(':')
-                            nav.navigate(if (kind == "e") "expense/$idStr" else "record/$idStr")
-                        })
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(18.dp)).clickable {
+                                scope.launch(Dispatchers.Main) { s.prefs.put("recent_searches", (listOf(q) + recent.filter { it != q }).take(6).joinToString("\n")) }
+                                nav.navigate(if (h.kind == "expense") "expense/${idOf(h)}" else "record/${idOf(h)}")
+                            }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BrandTile(h.title, 40.dp, h.title)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(highlight(h.title), style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (h.snippet.isNotBlank()) Text(highlight("…${h.snippet.trim()}…"), style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** The Vault grid order, kept per vault; unknown or missing sections fall back to the booklet order. */
+object VaultOrder {
+    fun apply(pref: String?, default: List<Category>): List<Category> {
+        val saved = pref?.split(',')?.mapNotNull { n -> default.firstOrNull { it.name == n } } ?: emptyList()
+        return saved + default.filter { it !in saved }
+    }
+
+    fun move(list: List<Category>, from: Int, to: Int): List<Category> =
+        list.toMutableList().apply { add(to.coerceIn(0, size - 1), removeAt(from)) }
+
+    fun encode(list: List<Category>) = list.joinToString(",") { it.name }
+}
+
+
+/** A custom field on a login, PIN or note: plain values live in the record, secret ones in the secrets table. */
+data class CustomField(val key: String, val label: String, val secret: Boolean)
+
+object CustomFields {
+    fun parse(json: String?): List<CustomField> = runCatching {
+        val a = org.json.JSONArray(json ?: "[]")
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> CustomField(o.getString("k"), o.getString("l"), o.optBoolean("s")) } }
+    }.getOrDefault(emptyList())
+
+    fun encode(list: List<CustomField>) = org.json.JSONArray().apply { list.forEach { put(org.json.JSONObject().put("k", it.key).put("l", it.label).put("s", it.secret)) } }.toString()
+
+    fun keyFor(label: String, existing: List<CustomField>): String {
+        val base = "cf_" + label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "field" }
+        var k = base; var n = 2
+        while (existing.any { it.key == k }) k = base + "_" + n++
+        return k
+    }
+}
+
+@Composable
+private fun CustomFieldsEditor(values: MutableMap<String, String>, secrets: MutableMap<String, String>, removed: MutableList<String>, stored: Set<String>) {
+    val c = Clay.colors
+    val defs = CustomFields.parse(values["custom"])
+    var label by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf(true) }
+    ClayCard(Modifier.fillMaxWidth().testTag("custom_fields")) {
+        Text("Custom fields", style = MaterialTheme.typography.titleMedium, color = c.text)
+        Text("Anything else this entry needs: security answers, a profile PIN, a recovery email.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+        defs.forEach { d ->
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                if (d.secret) ClayField(d.label + " (secret)", secrets[d.key] ?: "", { secrets[d.key] = it }, Modifier.weight(1f), secret = true, hint = if (d.key in stored) "Saved. Type to replace" else null)
+                else ClayField(d.label, values[d.key] ?: "", { values[d.key] = it }, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                IconAction(ZIcons.Trash, "Remove ${d.label}") {
+                    values["custom"] = CustomFields.encode(defs - d)
+                    values.remove(d.key); secrets.remove(d.key)
+                    if (d.secret) removed += d.key
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        ClayField("New field name", label, { label = it }, hint = "Security question 1")
+        Spacer(Modifier.height(8.dp))
+        ClayField("Value", value, { value = it }, secret = secret)
+        SwitchRow("Secret", "Hidden, needs your fingerprint or PIN to see, never searched", secret) { secret = it }
+        ClayButton("Add field", secondary = true, enabled = label.isNotBlank() && value.isNotEmpty()) {
+            val key = CustomFields.keyFor(label, defs)
+            values["custom"] = CustomFields.encode(defs + CustomField(key, label.trim(), secret))
+            if (secret) secrets[key] = value else values[key] = value
+            label = ""; value = ""
         }
     }
 }

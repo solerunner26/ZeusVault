@@ -290,6 +290,21 @@ fun RecoveryKit(app: AppContainer, words: List<String>, onDone: () -> Unit) {
                 }
             }
         }
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var pdf by remember { mutableStateOf<ByteArray?>(null) }
+        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+            val bytes = pdf; pdf = null
+            if (uri != null && bytes != null) runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+        }
+        ClayButton("Save a printable copy (PDF)", Modifier.fillMaxWidth(), secondary = true, icon = ZIcons.Pdf) {
+            scope.launch(Dispatchers.Main) {
+                pdf = withContext(Dispatchers.Default) { com.zeusvault.core.reports.PdfWriter.write(context, RecoveryKitDoc.doc(words), null) }
+                app.autoLock.suspended = true
+                save.launch("Zeus Vault recovery kit.pdf")
+            }
+        }
+        Text("Print it, keep the paper with your important documents, then delete the file.", style = MaterialTheme.typography.bodySmall, color = c.muted)
         ClayButton("I wrote them down", Modifier.fillMaxWidth().testTag("wrote_down")) { checking = true }
     } else {
         picks.forEachIndexed { i, idx ->
@@ -498,4 +513,22 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
         }
         ClayButton("Cancel", Modifier.fillMaxWidth(), secondary = true, onClick = onCancel)
     }
+}
+
+
+/** The printable recovery kit: the 24 words, numbered, and what they are for. */
+object RecoveryKitDoc {
+    fun doc(words: List<String>) = com.zeusvault.core.reports.ReportDoc(
+        "Zeus Vault recovery kit",
+        "Keep this paper somewhere safe. Anyone with these words and this phone can open the vault.",
+        listOf(
+            com.zeusvault.core.reports.ReportSection("Your 24 recovery words", listOf(
+                com.zeusvault.core.reports.ReportBlock("Words", "In this exact order", words.mapIndexed { i, w -> com.zeusvault.core.reports.ReportRow("${i + 1}.", w) }),
+            )),
+            com.zeusvault.core.reports.ReportSection("When you need them", listOf(
+                com.zeusvault.core.reports.ReportBlock("Forgot your PIN", null, listOf(com.zeusvault.core.reports.ReportRow("On the lock screen", "Tap Forgot PIN, type the 24 words and choose a new PIN."))),
+                com.zeusvault.core.reports.ReportBlock("Restoring a backup", null, listOf(com.zeusvault.core.reports.ReportRow("On a new phone", "Choose Restore a backup and type these words if the backup was locked with them."))),
+            )),
+        ),
+    )
 }

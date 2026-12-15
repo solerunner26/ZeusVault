@@ -108,5 +108,38 @@ object Notifier {
         NotificationManagerCompat.from(context).notify(title.hashCode(), n)
     }
 
+    /** An ongoing notice with a progress bar for long jobs (SMS import, backup, PDF). */
+    fun progress(context: Context, id: Int, title: String, done: Int, total: Int, text: String) {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, CH_INFO)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setProgress(total.coerceAtLeast(0), done.coerceAtMost(total.coerceAtLeast(0)), total <= 0)
+            .build()
+        NotificationManagerCompat.from(context).notify(id, n)
+    }
+
+    /** Replaces a progress notice with a quiet "done" one. */
+    fun done(context: Context, id: Int, title: String, text: String, route: String) {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, CH_INFO)
+            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openIntent(context, route, id))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(id, n)
+    }
+
+    const val ID_IMPORT = 7001
+    const val ID_BACKUP = 7002
+    const val ID_PDF = 7003
+    const val ID_BACKUP_NAG = 7004
+
     fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
 }

@@ -36,7 +36,9 @@ fun MainNav() {
         app.pendingRoute.value = null
         val target = when {
             p.startsWith("record/record/") -> "record/" + p.removePrefix("record/record/")
-            p.startsWith("record/") -> "reminders"
+            p.startsWith("record/attachment/") -> "viewer/" + p.removePrefix("record/attachment/")
+            p.startsWith("record/wish/") -> "wish/" + p.removePrefix("record/wish/")
+            Regex("^record/[a-z]+/\\d+$").matches(p) -> "reminders"
             else -> p
         }
         runCatching { nav.navigate(target) }

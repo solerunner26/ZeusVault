@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +104,7 @@ fun ClayCard(
         modifier
             .then(if (onClick != null) Modifier.clayPress(label = clickLabel, onClick = onClick) else Modifier)
             .clay(c, radius, fill, toneBrush(tone))
-            .decor(tone, radius)
+            .decor(tone, radius, c.isDark)
             .padding(padding),
         content = content,
     )
@@ -185,7 +186,7 @@ fun SectionHeader(title: String, count: Int? = null, action: String? = null, onA
         count?.let {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Clay.colors.violet1).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("$it", style = MaterialTheme.typography.labelMedium, color = Clay.colors.violet5)
+                Text("$it", style = MaterialTheme.typography.labelMedium, color = Clay.colors.violetInk)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -243,11 +244,11 @@ fun Pill(text: String, peach: Boolean = false, selected: Boolean = false, onClic
     val fg = when {
         selected -> Color.White
         peach -> if (c.isDark) Color.White else c.peachInk
-        else -> c.violet5
+        else -> c.violetInk
     }
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(bg)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Tab, onClick = onClick).heightIn(min = 40.dp) else Modifier)
+        Modifier.then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier).clip(RoundedCornerShape(14.dp)).background(bg)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 36.dp) else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = MaterialTheme.typography.labelMedium, color = fg) }
@@ -476,11 +477,16 @@ fun FocusRing(isError: Boolean, content: @Composable () -> Unit) {
  * Soft decorative light on hero and peach cards: translucent circles in the corners and a faint
  * diagonal glow, clipped to the card. Pure decoration, invisible to TalkBack.
  */
-fun Modifier.decor(tone: Tone, radius: Dp): Modifier = if (tone != Tone.HERO && tone != Tone.PEACH) this else this.drawBehind {
+fun Modifier.decor(tone: Tone, radius: Dp, dark: Boolean = false): Modifier = if (tone != Tone.HERO && tone != Tone.PEACH) this else this.drawBehind {
     val r = radius.toPx()
     val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r, r))) }
     clipPath(shape) {
-        val a = if (tone == Tone.HERO) 0.16f else 0.35f
+        val a = when {
+            dark && tone == Tone.HERO -> 0.10f
+            dark -> 0.05f
+            tone == Tone.HERO -> 0.16f
+            else -> 0.35f
+        }
         drawCircle(Color.White.copy(alpha = a), size.minDimension * 0.62f, Offset(size.width * 0.98f, size.height * 0.02f))
         drawCircle(Color.White.copy(alpha = a * 0.6f), size.minDimension * 0.30f, Offset(size.width * 0.80f, size.height * 0.30f))
         drawCircle(Color.White.copy(alpha = a * 0.5f), size.minDimension * 0.42f, Offset(-size.width * 0.05f, size.height * 1.05f))
@@ -538,4 +544,20 @@ fun Modifier.appear(index: Int): Modifier = composed {
         }
     }
     graphicsLayer { alpha = progress.value; translationY = (1f - progress.value) * 40f }
+}
+
+
+/** "1 record", "3 records". */
+fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
+
+/** Previous / month / next, with chevrons; next is disabled past [max]. */
+@Composable
+fun MonthSwitcher(label: String, onPrev: () -> Unit, onNext: (() -> Unit)?) {
+    val c = Clay.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconAction(ZIcons.Back, "Previous month", onClick = onPrev)
+        Text(label, style = MaterialTheme.typography.titleSmall, color = c.violet5, modifier = Modifier.padding(horizontal = 10.dp))
+        if (onNext != null) IconAction(ZIcons.Chevron, "Next month", onClick = onNext)
+        else Box(Modifier.size(48.dp).alpha(0.35f), contentAlignment = Alignment.Center) { Icon(ZIcons.Chevron, null, Modifier.size(22.dp), tint = c.muted) }
+    }
 }

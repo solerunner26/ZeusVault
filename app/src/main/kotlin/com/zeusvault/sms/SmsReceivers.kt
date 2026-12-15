@@ -102,9 +102,13 @@ object SmsImporter {
             val r = SmsParser.parse(a, b, t, allowAnySender = SmsIntake.isExtra(app, a))
             val txn = (r as? ParseResult.Ok)?.txn ?: (r as? ParseResult.Partial)?.txn
             if (txn != null && app.ingest(s, txn, "SMS") is com.zeusvault.core.data.ExpensesRepo.IngestResult.Saved) saved++
-            if (i % 10 == 0 || i == rows.lastIndex) onProgress(Progress(i + 1, rows.size, saved))
+            if (i % 10 == 0 || i == rows.lastIndex) {
+                onProgress(Progress(i + 1, rows.size, saved))
+                com.zeusvault.core.session.Notifier.progress(app.context, com.zeusvault.core.session.Notifier.ID_IMPORT, "Importing bank SMS", i + 1, rows.size, "${i + 1} of ${rows.size} · OTPs are skipped and never saved")
+            }
         }
         app.refreshAll()
+        com.zeusvault.core.session.Notifier.done(app.context, com.zeusvault.core.session.Notifier.ID_IMPORT, "Bank SMS imported", "$saved expenses added from ${rows.size} messages", "expenses")
         return saved
     }
 }

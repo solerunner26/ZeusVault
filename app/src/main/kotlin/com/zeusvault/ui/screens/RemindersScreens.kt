@@ -108,8 +108,9 @@ object PayHandoff {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun DueRow(d: DueItem, today: LocalDate, onPaid: () -> Unit, onSnooze: (() -> Unit)?, onPay: (() -> Unit)?, onOpen: () -> Unit) {
+fun DueRow(d: DueItem, today: LocalDate, onPaid: () -> Unit, onSnooze: (() -> Unit)?, onPay: (() -> Unit)?, onOpen: () -> Unit, onLead: (() -> Unit)? = null) {
     val c = Clay.colors
     Column {
         RecordRow(
@@ -117,10 +118,11 @@ fun DueRow(d: DueItem, today: LocalDate, onPaid: () -> Unit, onSnooze: (() -> Un
             listOfNotNull(Fmt.dayMonth(d.date), d.amount?.let { Fmt.money(it) }, Fmt.relative(d.date, today).lowercase()).joinToString(" · "),
             brand = d.brandKey ?: d.title, subtitlePeach = d.status == DueStatus.OVERDUE, onClick = onOpen,
         )
-        Row(Modifier.padding(start = 52.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = 52.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Mark paid", onClick = onPaid)
             onSnooze?.let { Pill("Snooze", onClick = it) }
             onPay?.let { Pill(if (d.payKind == PayKind.CARD_BILL) "Pay on CRED" else "Pay", peach = true, onClick = it) }
+            onLead?.let { Pill("Remind ${d.leadDays}d before", onClick = it) }
         }
     }
 }
@@ -137,6 +139,7 @@ fun RemindersScreen() {
     val haptics = rememberHaptics()
     val today = remember { LocalDate.now() }
     val dues by remember(s) { s.reminders.dues(today) }.collectAsStateWithLifecycle(null)
+    val paidRecently by remember(s) { s.reminders.recentlyPaid(today) }.collectAsStateWithLifecycle(emptyList())
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     val minute = settings?.reminderMinuteOfDay ?: 540
     var leadFor by remember { mutableStateOf<DueItem?>(null) }
@@ -164,9 +167,22 @@ fun RemindersScreen() {
         Spacer(Modifier.width(8.dp))
         IconAction(ZIcons.Plus, "Add your own reminder") { nav.navigate("reminder_new") }
     }) {
-        val list = dues ?: return@Screen
+        val list = dues ?: run { item { com.zeusvault.ui.components.SkeletonRows() }; return@Screen }
         val open = list.filter { it.status != DueStatus.PAID }
-        if (open.isEmpty()) { item { SuccessState("All dues paid", "Nothing is due in the next while. New premiums, EMIs and bills appear here by themselves.") }; return@Screen }
+        if (open.isEmpty()) item { SuccessState("All dues paid", "Nothing is due in the next while. New premiums, EMIs and bills appear here by themselves.") }
+        if (paidRecently.isNotEmpty()) {
+            item { SectionHeader("Paid recently", paidRecently.size) }
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("paid_recently")) {
+                    paidRecently.take(10).forEach { (d, st) ->
+                        RecordRow(d.title, "${Fmt.dayMonth(d.date)} · ${if (st.auto) "marked paid from your bank SMS" else "marked paid"}", brand = d.brandKey ?: d.title) {
+                            Pill("Undo", onClick = { scope.launch(Dispatchers.Main) { s.reminders.undo(d.key); app.refreshAll(); snacks.show("${d.title} is due again") } })
+                        }
+                    }
+                }
+            }
+        }
+        if (open.isEmpty()) return@Screen
         val overdue = open.filter { it.status == DueStatus.OVERDUE }
         val week = open.filter { it.status != DueStatus.OVERDUE && it.date <= today.plusDays(7) }
         val later = open.filter { it.date > today.plusDays(7) }.take(30)
@@ -179,8 +195,7 @@ fun RemindersScreen() {
                         if (i > 0) Divider()
                         DueRow(d, today, onPaid = { paid(d) }, onSnooze = { snooze(d) }, onPay = pay(d), onOpen = {
                             when (d.source) { "record" -> nav.navigate("record/${d.sourceId}"); "attachment" -> nav.navigate("viewer/${d.sourceId}"); "wish" -> nav.navigate("wish/${d.sourceId}"); else -> leadFor = d }
-                        })
-                        if (d.source == "record") Text("Remind ${d.leadDays} days before", color = c.violet5, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 52.dp, bottom = 6.dp).clickableNoRipple("Change lead time") { leadFor = d })
+                        }, onLead = if (d.source == "record") ({ leadFor = d }) else null)
                     }
                 }
             }
@@ -214,8 +229,9 @@ fun CalendarScreen() {
     val states by remember(s) { s.reminders.states() }.collectAsStateWithLifecycle(emptyList())
     val items = remember(records, custom, states, ym) { DueEngine.month(records, custom, ym, states) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
-    Screen("Payments and renewals", "${Fmt.monthYear(ym)} · ${items.size} dues", onBack = { nav.popBackStack() }, actions = {
-        Pill("◀", onClick = { ym = ym.minusMonths(1) }); Spacer(Modifier.width(6.dp)); Pill("▶", onClick = { ym = ym.plusMonths(1) })
+    Screen("Payments", "Payments and renewals · ${Fmt.monthYear(ym)} · ${com.zeusvault.ui.components.plural(items.size, "due")}", onBack = { nav.popBackStack() }, actions = {
+        IconAction(ZIcons.Back, "Previous month") { ym = ym.minusMonths(1) }; Spacer(Modifier.width(6.dp))
+        IconAction(ZIcons.Chevron, "Next month") { ym = ym.plusMonths(1) }
     }) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {

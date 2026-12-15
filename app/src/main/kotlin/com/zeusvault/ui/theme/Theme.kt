@@ -26,6 +26,7 @@ data class AppearanceSettings(
     val darkFrom: LocalTime = LocalTime.of(18, 30),
     val followSystem: Boolean = false,
     val haptics: Boolean = true,
+    val palette: String = "violet",
 )
 
 /** Light by day, dark at night: pure function so it is unit-testable. */
@@ -57,7 +58,8 @@ fun ZeusTheme(settings: AppearanceSettings = AppearanceSettings(), content: @Com
         }
     }
     val dark = isDarkAt(now, settings, systemDark)
-    val target = if (dark) DarkClay else LightClay
+    val pal = Palettes.byId(settings.palette)
+    val target = if (dark) pal.dark else pal.light
     val fade = tween<Color>(300)
     val bg by animateColorAsState(target.background, fade, label = "bg")
     val surface by animateColorAsState(target.surface, fade, label = "surface")

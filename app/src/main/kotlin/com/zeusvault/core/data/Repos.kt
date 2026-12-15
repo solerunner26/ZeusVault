@@ -283,6 +283,17 @@ class RemindersRepo(private val db: VaultDatabase, private val records: RecordsR
     fun states() = dao.states()
     fun custom() = dao.custom()
 
+    /** Dues marked paid in the last 30 days (by you or from a bank SMS), so a wrong match can be undone. */
+    fun recentlyPaid(today: LocalDate): Flow<List<Pair<DueItem, ReminderStateEntity>>> =
+        combine(records.all(), dao.custom(), db.attachments().withExpiry(), db.lists().wishes(), dao.states()) { r, c, a, w, s ->
+            val since = clock() - 30 * 86_400_000L
+            val paid = s.filter { it.status == "PAID" && it.at >= since }
+            val byKey = paid.associateBy { it.key }
+            DueEngine.compute(r, c, a, w, s - paid.toSet(), today, clock(), leadOverrides = leadOverrides())
+                .mapNotNull { d -> byKey[d.key]?.let { d to it } }
+                .sortedByDescending { it.second.at }
+        }
+
     suspend fun markPaid(key: String, auto: Boolean = false, expenseId: Long? = null) =
         dao.putState(ReminderStateEntity(key, "PAID", clock(), expenseId = expenseId, auto = auto))
 

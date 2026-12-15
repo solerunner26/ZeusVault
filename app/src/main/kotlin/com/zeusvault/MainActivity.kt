@@ -57,8 +57,10 @@ class MainActivity : FragmentActivity() {
             val settings by app.settings.flow.collectAsStateWithLifecycle(Settings())
             ZeusTheme(settings.appearance) {
                 CompositionLocalProvider(LocalApp provides app, LocalAuth provides auth) {
-                    Root(settings)
-                    FreshAuthSheet(auth, app)
+                    com.zeusvault.ui.PrivateKeyboard {
+                        Root(settings)
+                        FreshAuthSheet(auth, app)
+                    }
                 }
             }
         }
