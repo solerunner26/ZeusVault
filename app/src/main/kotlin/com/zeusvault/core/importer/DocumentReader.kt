@@ -48,7 +48,9 @@ object DocumentReader {
     private val ACCOUNT_TYPE = Regex("(?i)\\b(savings|current|salary|nre|nro)\\b")
 
     fun read(raw: String): Result {
-        val text = raw.replace(' ', ' ').replace(Regex("[\\t\\r]+"), " ")
+        // Windows line endings, tabs and stray spaces: one clean line per line, so blank lines separate blocks.
+        val text = raw.replace(' ', ' ').replace("\r\n", "\n").replace('\r', '\n').replace('\t', ' ')
+            .lines().joinToString("\n") { it.trim() }
         val found = mutableListOf<Found>()
         val cvvDropped = CVV.containsMatchIn(text)
         // CVV digits must never end up anywhere, not even as "another number".
@@ -131,12 +133,17 @@ object DocumentReader {
 
         // Logins: a password next to a user name, with the site or bank as the name.
         PASSWORD.findAll(clean).forEach { pm ->
-            val winStart = maxOf(0, pm.range.first - 250)
-            val win = clean.substring(winStart, minOf(clean.length, pm.range.last + 120))
+            // A login is its own paragraph of the note: from the blank line before the password to the
+            // blank line after it. The bank or app named there is its name, not one from a block above.
+            val blockStart = clean.lastIndexOf("\n\n", pm.range.first).let { if (it < 0) maxOf(0, pm.range.first - 250) else it + 2 }
+            val blockEnd = clean.indexOf("\n\n", pm.range.last).let { if (it < 0) minOf(clean.length, pm.range.last + 120) else it }
+            val winStart = maxOf(blockStart, pm.range.first - 250)
+            val win = clean.substring(winStart, blockEnd)
             val pwdAt = pm.range.first - winStart
             // The user name written just before the password, else just after it.
             val user = (USER.findAll(win).lastOrNull { it.range.first < pwdAt } ?: USER.find(win))?.groupValues?.get(1)
-            val site = WEBSITE.find(win)?.groupValues?.get(1)?.takeUnless { it.contains('@') }
+            // A website, but not the domain of an email address.
+            val site = WEBSITE.findAll(win).firstOrNull { m -> m.range.first == 0 || win[m.range.first - 1] != '@' }?.groupValues?.get(1)
             val name = bankIn(win) ?: serviceIn(win) ?: site?.let { siteName(it) } ?: firstLine(win) ?: "Login"
             val pin = TXN_PIN.find(win)?.groupValues?.get(1)
             val key = "login:${name.lowercase()}:${user?.lowercase()}"

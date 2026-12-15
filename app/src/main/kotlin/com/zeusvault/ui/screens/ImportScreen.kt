@@ -87,10 +87,11 @@ fun ImportScreen() {
     var state by remember { mutableStateOf<ImportState>(ImportState.Choose) }
     var source by remember { mutableStateOf<Uri?>(null) }
     val chosen = remember { mutableStateMapOf<Int, Boolean>() }
+    val touched = remember { mutableStateMapOf<Int, Boolean>() }
 
     suspend fun readText(name: String, text: String) {
         val result = DocumentReader.read(text)
-        chosen.clear()
+        chosen.clear(); touched.clear()
         result.found.forEachIndexed { i, f -> chosen[i] = !ImportSaver.alreadyThere(f, all) }
         state = if (result.found.isEmpty()) ImportState.Nothing(name) else ImportState.Review(name, result)
         haptics(if (result.found.isEmpty()) Haptic.ERROR else Haptic.SUCCESS)
@@ -124,6 +125,10 @@ fun ImportScreen() {
     LaunchedEffect(source, state is ImportState.Reading) {
         val u = source
         if (u != null && state is ImportState.Reading && (state as ImportState.Reading).name == "file") read(u)
+    }
+    // The vault may finish loading after the file is read: untick what's already there, unless changed by hand.
+    LaunchedEffect(all, state) {
+        (state as? ImportState.Review)?.result?.found?.forEachIndexed { i, f -> if (touched[i] != true && ImportSaver.alreadyThere(f, all)) chosen[i] = false }
     }
     fun choose() { app.autoLock.suspended = true; pick.launch(TextExtract.MIME_TYPES) }
 
@@ -183,7 +188,7 @@ fun ImportScreen() {
                         val there = ImportSaver.alreadyThere(f, all)
                         val on = chosen[i] == true
                         val type = runCatching { Registry.type(f.typeId) }.getOrNull()
-                        ClayCard(Modifier.fillMaxWidth().testTag("found_$i"), onClick = { chosen[i] = !on }) {
+                        ClayCard(Modifier.fillMaxWidth().testTag("found_$i"), onClick = { chosen[i] = !on; touched[i] = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (f.fields["bank"] != null || f.fields["name"] != null) BrandTile(f.fields["bank"] ?: f.fields["name"], 40.dp, f.title)
                                 else IconBlob(if (f.toProfile) ZIcons.Person else ZIcons.Vault, size = 40.dp, iconSize = 20.dp)
@@ -193,7 +198,7 @@ fun ImportScreen() {
                                     Text(if (f.toProfile) "Goes to My profile" else "Goes to ${type?.category?.title ?: "your vault"} › ${type?.title ?: ""}",
                                         style = MaterialTheme.typography.bodySmall, color = c.muted)
                                 }
-                                Checkbox(on, { chosen[i] = it }, Modifier.semantics { contentDescription = "Save ${f.title}" },
+                                Checkbox(on, { chosen[i] = it; touched[i] = true }, Modifier.semantics { contentDescription = "Save ${f.title}" },
                                     colors = CheckboxDefaults.colors(checkedColor = c.violet5))
                             }
                             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

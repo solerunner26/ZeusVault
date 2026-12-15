@@ -99,6 +99,18 @@ class ScreenshotTest {
                 }
             }
         }
+        // The import review list, from a sample Keep note.
+        for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            mode = m; fontScale = 1f
+            app.pendingRoute.value = "home"; rule.waitUntil(5_000) { app.pendingRoute.value == null }; rule.mainClock.advanceTimeBy(1_000)
+            app.pendingImportText.value = listOf("HDFC Regalia credit card", "4111 1111 1111 1111", "Valid thru 11/31", "CVV 123", "Name: RAVI SHAH", "", "Netflix", "Email: ravi@gmail.com", "Password: Popcorn#2024", "PAN ABCDE1234F").joinToString(System.lineSeparator())
+            app.pendingRoute.value = "import"
+            rule.waitUntil(5_000) { app.pendingRoute.value == null }
+            rule.mainClock.advanceTimeBy(3_000)
+            rule.waitForIdle()
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(out, "29c_import_review_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
         // Large text (Accessibility > Font size at 150%): nothing may clip or overlap.
         palette = "violet"; mode = ThemeMode.LIGHT; fontScale = 1.5f
         for ((route, name) in listOf("home" to "01_home", "expenses" to "03_expenses", "edit/credit_card/0" to "26_add_card", "reminders" to "20_reminders", "me" to "05_me", "import" to "29b_import")) {

@@ -124,4 +124,13 @@ class DocumentReaderTest {
         assertEquals("Axis Bank", card.fields["bank"])
         assertEquals("07/28", card.fields["valid_till"])
     }
+
+    @Test fun aLoginTakesItsNameFromItsOwnParagraph() {
+        val note = listOf("HDFC Regalia credit card", "4111 1111 1111 1111", "Valid thru 11/31", "", "Netflix", "Email: ravi@gmail.com", "Password: Popcorn#2024").joinToString(System.lineSeparator().takeLast(1))
+        val login = DocumentReader.read(note).found.single { it.typeId == "login" }
+        assertEquals("Netflix", login.fields["name"])
+        assertNull(login.fields["website"])
+        // The same note with Windows line endings and indented lines.
+        assertEquals("Netflix", DocumentReader.read(note.replace("\n", "\r\n  ")).found.single { it.typeId == "login" }.fields["name"])
+    }
 }
