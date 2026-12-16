@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import com.zeusvault.ui.theme.screenBackground
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -144,7 +145,7 @@ fun PermissionsScreen(app: AppContainer, onDone: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp).testTag("permissions"),
+        Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp).testTag("permissions"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         ZeusMark(56.dp)

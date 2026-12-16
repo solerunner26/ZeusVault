@@ -2,6 +2,12 @@
 
 Newest first. Versions match `versionName` in `app/build.gradle.kts` and the GitHub release tags.
 
+## 1.3.0 (16 Dec 2026)
+- Glass style, on by default: frosted, see-through cards over a colourful background, with edges that
+  bend what is behind them like thick glass (Android 13 and later; frost only on Android 12) and a
+  frosted tab bar over the scrolling screen. Me › Appearance › Glass style turns it off; Lite mode
+  turns it off too. Built with Android's own blur and shader effects, no new libraries.
+
 ## 1.2.0 (16 Dec 2026)
 - First launch: a three-page animated intro instead of the 13-page showcase; later launches show the
   logo for a moment. Me › See the intro again.

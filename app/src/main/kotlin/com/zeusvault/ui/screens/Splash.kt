@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import com.zeusvault.ui.theme.screenBackground
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -125,7 +126,7 @@ private fun BrandMoment(onDone: () -> Unit) {
         onDone()
     }
     Box(
-        Modifier.fillMaxSize().background(c.background).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Skip") { onDone() }.testTag("splash"),
+        Modifier.fillMaxSize().screenBackground(c).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Skip") { onDone() }.testTag("splash"),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }) { ZeusLogo(200.dp) }
@@ -138,7 +139,7 @@ private fun Intro(onDone: () -> Unit) {
     val pager = rememberPagerState { PAGES }
     val scope = rememberCoroutineScope()
     val last = pager.currentPage == PAGES - 1
-    Box(Modifier.fillMaxSize().background(c.background).testTag("showcase")) {
+    Box(Modifier.fillMaxSize().screenBackground(c).testTag("showcase")) {
         Backdrop(pager)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

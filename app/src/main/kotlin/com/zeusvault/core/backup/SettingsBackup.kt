@@ -23,6 +23,7 @@ object SettingsBackup {
         .put("palette", s.appearance.palette)
         .put("haptics", s.appearance.haptics)
         .put("lite", s.appearance.lite)
+        .put("glass", s.appearance.glass)
         .put("autoLockSeconds", s.autoLockSeconds)
         .put("wipeAfterFailures", s.wipeAfterFailures)
         .put("widgetsShowAmounts", s.widgetsShowAmounts)
@@ -51,6 +52,7 @@ object SettingsBackup {
                 palette = j.optString("palette", a.palette).ifBlank { a.palette },
                 haptics = j.optBoolean("haptics", a.haptics),
                 lite = j.optBoolean("lite", a.lite),
+                glass = j.optBoolean("glass", a.glass),
             ),
             autoLockSeconds = j.optInt("autoLockSeconds", current.autoLockSeconds).takeIf { it >= 0 } ?: current.autoLockSeconds,
             wipeAfterFailures = j.optBoolean("wipeAfterFailures", current.wipeAfterFailures),

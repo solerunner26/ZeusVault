@@ -29,6 +29,8 @@ data class AppearanceSettings(
     val palette: String = "violet",
     /** Lite mode: no animation and flat surfaces instead of soft clay shadows, for slower phones. */
     val lite: Boolean = false,
+    /** Glass style: frosted see-through cards over soft colour. Lite mode turns it off. */
+    val glass: Boolean = true,
 )
 
 /** Light by day, dark at night: pure function so it is unit-testable. */
@@ -80,7 +82,7 @@ fun ZeusTheme(settings: AppearanceSettings = AppearanceSettings(), content: @Com
     val surface by animateColorAsState(target.surface, fade, label = "surface")
     val text by animateColorAsState(target.text, fade, label = "text")
     val muted by animateColorAsState(target.muted, fade, label = "muted")
-    val colors = target.copy(background = bg, surface = surface, text = text, muted = muted, flat = settings.lite)
+    val colors = target.copy(background = bg, surface = surface, text = text, muted = muted, flat = settings.lite, glass = settings.glass && !settings.lite)
 
     val scheme = if (dark) darkColorScheme(
         primary = target.violet5, onPrimary = Color.White, background = bg, surface = surface,

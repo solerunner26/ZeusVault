@@ -245,6 +245,11 @@ fun AppearanceScreen() {
             }
         }
         item {
+            ClayCard(Modifier.fillMaxWidth().testTag("glass_card")) {
+                SwitchRow("Glass style", if (a.lite) "Off while Lite mode is on." else "See-through frosted cards over soft colour. Turn off for the classic clay look.", a.glass) { v -> set { it.copy(glass = v) } }
+            }
+        }
+        item {
             ClayCard(Modifier.fillMaxWidth().testTag("lite_card")) {
                 SwitchRow("Lite mode", "No animations, and flat cards instead of soft shadows. Turn on if the app feels slow on this phone.", a.lite) { v -> set { it.copy(lite = v) } }
                 if (!a.lite && com.zeusvault.ui.theme.systemReducesMotion(androidx.compose.ui.platform.LocalContext.current)) {

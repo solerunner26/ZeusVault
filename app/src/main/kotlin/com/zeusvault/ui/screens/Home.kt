@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import com.zeusvault.ui.theme.screenBackground
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,7 +116,7 @@ fun HomeScreen() {
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(c.background).statusBarsPadding().testTag("screen_list"),
+        Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().testTag("screen_list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

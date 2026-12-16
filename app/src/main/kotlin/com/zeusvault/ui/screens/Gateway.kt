@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import com.zeusvault.ui.theme.screenBackground
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -168,7 +169,7 @@ fun Onboarding(app: AppContainer, onDone: () -> Unit) {
     if (restoring) { RestoreFlow(app, onCancel = { restoring = false }, onDone = onDone); return }
 
     Column(
-        Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),
+        Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         when (step) {
@@ -360,7 +361,7 @@ fun LockScreen(app: AppContainer, onUnlocked: () -> Unit, onForgot: () -> Unit) 
     LaunchedEffect(Unit) { if (!usePin) tryBio() }
 
     Column(
-        Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().testTag("lock"),
+        Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().navigationBarsPadding().testTag("lock"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Avatar(ambient.photo, ambient.firstName)
@@ -435,7 +436,7 @@ fun ForgotPin(app: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     val len = remember { app.settings.blocking().pinLength }
     val words = app.phrases.normalise(text)
     val last = words.lastOrNull() ?: ""
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Forgot PIN", style = MaterialTheme.typography.headlineLarge, color = c.text)
         Text("Type your 24 recovery words, separated by spaces.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
         ClayField("Recovery words (${words.size} of 24)", text, { text = it }, singleLine = false, error = words.firstOrNull { !app.phrases.isWord(it) }?.let { "\"$it\" is not on the word list" })
@@ -483,7 +484,7 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (newWords.isNotEmpty()) {
             RecoveryKit(app, newWords) {
                 scope.launch(Dispatchers.Main) { app.settings.update { it.copy(showcaseSeen = true) }; if (app.unlockWithPin(pin) == UnlockResult.Ok) onDone() }

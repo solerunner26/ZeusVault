@@ -19,6 +19,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.zeusvault.core.schema.Category
 import com.zeusvault.ui.components.BottomNav
+import com.zeusvault.ui.theme.glassBackdropSource
 import com.zeusvault.ui.components.Tabs
 import com.zeusvault.ui.screens.*
 
@@ -50,7 +51,8 @@ fun MainNav() {
         runCatching { nav.navigate(target) }
     }
 
-    CompositionLocalProvider(LocalNav provides nav) {
+    val glassBackdrop = com.zeusvault.ui.theme.rememberGlassBackdrop()
+    CompositionLocalProvider(LocalNav provides nav, com.zeusvault.ui.theme.LocalGlassBackdrop provides glassBackdrop) {
         Box(Modifier.fillMaxSize()) {
             // Tabs cross-fade; going deeper slides in from the right, going back slides the other way.
             // Lite mode and Android's "Remove animations" switch every transition off.
@@ -58,6 +60,7 @@ fun MainNav() {
             val tabs = androidx.compose.runtime.remember { setOf("home", "vault", "expenses", "search", "me") }
             val ease = androidx.compose.animation.core.FastOutSlowInEasing
             fun betweenTabs(a: androidx.navigation.NavBackStackEntry, b: androidx.navigation.NavBackStackEntry) = a.destination.route in tabs && b.destination.route in tabs
+            Box(Modifier.fillMaxSize().then(if (com.zeusvault.ui.theme.Clay.colors.glass) Modifier.glassBackdropSource(glassBackdrop) else Modifier)) {
             NavHost(
                 nav, startDestination = "home",
                 enterTransition = {
@@ -153,6 +156,7 @@ fun MainNav() {
                     ScannerScreen(it.arguments!!.getLong("recordId"), it.arguments!!.getString("kind") ?: "document")
                 }
                 composable("viewer/{id}", listOf(navArgument("id") { type = NavType.LongType })) { ViewerScreen(it.arguments!!.getLong("id")) }
+            }
             }
             if (route in Tabs.map { it.route }) {
                 BottomNav(route, badges = badges, onSelect = { r ->

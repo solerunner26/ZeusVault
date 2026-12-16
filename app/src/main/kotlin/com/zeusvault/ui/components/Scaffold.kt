@@ -1,5 +1,9 @@
 package com.zeusvault.ui.components
 
+import com.zeusvault.ui.theme.screenBackground
+import com.zeusvault.ui.theme.liveBlurBehind
+import com.zeusvault.ui.theme.LocalGlassBackdrop
+
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -182,7 +186,7 @@ fun Screen(
     }
     if (askDiscard) ConfirmDialog("Discard changes?", "What you typed on this screen will be lost.", "Discard",
         onConfirm = { askDiscard = false; onBack?.invoke() }, onDismiss = { askDiscard = false }, keep = "Keep editing")
-    Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) {
                 IconAction(ZIcons.Back, "Back", onClick = back)
@@ -243,7 +247,8 @@ val Tabs = listOf(
 fun BottomNav(current: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, badges: Map<String, Int> = emptyMap()) {
     val c = Clay.colors
     Row(
-        modifier.navigationBarsPadding().padding(14.dp).fillMaxWidth().heightIn(min = 70.dp).clay(c, 35.dp).padding(horizontal = 4.dp),
+        modifier.navigationBarsPadding().padding(14.dp).fillMaxWidth().heightIn(min = 70.dp)
+            .then(if (c.glass) Modifier.liveBlurBehind(35.dp) else Modifier).clay(c, 35.dp, sceneBackdrop = LocalGlassBackdrop.current == null || android.os.Build.VERSION.SDK_INT < 31).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {

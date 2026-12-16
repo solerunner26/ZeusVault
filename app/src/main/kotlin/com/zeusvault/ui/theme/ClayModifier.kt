@@ -70,7 +70,11 @@ fun Modifier.clay(
     fill: Color = colors.surface,
     brush: Brush? = null,
     elevation: Float = 1f,
-): Modifier = if (colors.flat) flatClay(colors, radius, fill, brush) else this
+    /** Glass style only: off when the surface shows the live screen behind it instead of the scene (the tab bar). */
+    sceneBackdrop: Boolean = true,
+): Modifier = if (colors.flat) flatClay(colors, radius, fill, brush)
+else if (colors.glass) liquid(colors, radius, fill, brush, elevation, sceneBackdrop)
+else this
     .drawBehind {
         val r = radius.toPx()
         val path = roundRectPath(r)
@@ -121,7 +125,10 @@ private fun Modifier.flatClay(colors: ClayColors, radius: Dp, fill: Color, brush
     }
 
 /** Pressed-in clay used for progress tracks and the active tab. */
-fun Modifier.clayInset(colors: ClayColors, radius: Dp, fill: Color): Modifier = if (colors.flat) this
+fun Modifier.clayInset(colors: ClayColors, radius: Dp, fill: Color): Modifier = if (colors.glass) this
+    .clip(RoundedCornerShape(radius))
+    .drawBehind { drawPath(roundRectPath(radius.toPx()), fill.copy(alpha = fill.alpha * 0.6f)) }
+else if (colors.flat) this
     .clip(RoundedCornerShape(radius))
     .drawBehind {
         val path = roundRectPath(radius.toPx())

@@ -126,6 +126,10 @@ Routes coming from notifications and widgets go through `app.pendingRoute`.
 - `ui/theme/Theme.kt`: `ZeusTheme` picks light/dark (by time of day, system or fixed) and a palette
   (`Palettes.kt`), provides `Clay.colors` (`Color.kt`), haptics, and `LocalMotion`
   (`animate` off in Lite mode or with Android's Remove animations; `lite` flattens surfaces).
+- `ui/theme/Liquid.kt`, `ui/theme/Glass.kt`: the Glass style. `Modifier.screenBackground()` paints the
+  scene behind each screen; `Modifier.clay()` turns into liquid glass (each card redraws the scene
+  behind it, frosted and bent at the edges by a RuntimeShader); the tab bar blurs the live screen
+  through `liveBlurBehind`. `ClayColors.glass` switches it, from `AppearanceSettings.glass`.
 - `ui/theme/ClayModifier.kt`: `Modifier.clay()` (soft shadowed surface; flat in Lite mode),
   `clayInset()` (input boxes, tracks), `clayPress()` (press bounce + haptic).
 - `ui/components/Clay.kt`: `ClayCard`, `ClayButton`, `Pill`, `ChipRow`, `RecordRow`, `SectionHeader`,

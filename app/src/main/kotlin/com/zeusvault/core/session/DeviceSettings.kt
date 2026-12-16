@@ -74,6 +74,7 @@ class DeviceSettings(private val context: Context) {
         val showcase = booleanPreferencesKey("showcase_seen")
         val senders = stringSetPreferencesKey("extra_senders")
         val lite = booleanPreferencesKey("lite_mode")
+        val glass = booleanPreferencesKey("glass_style")
         val updates = booleanPreferencesKey("update_checks")
         val autoInstall = booleanPreferencesKey("auto_install_updates")
         val permsAsked = booleanPreferencesKey("permissions_asked")
@@ -93,6 +94,7 @@ class DeviceSettings(private val context: Context) {
             palette = p[K.palette] ?: "violet",
             haptics = p[K.haptics] ?: true,
             lite = p[K.lite] ?: false,
+            glass = p[K.glass] ?: true,
         ),
         autoLockSeconds = p[K.autoLock] ?: 60,
         wipeAfterFailures = p[K.wipe] ?: false,
@@ -147,6 +149,7 @@ class DeviceSettings(private val context: Context) {
             p[K.showcase] = n.showcaseSeen
             p[K.senders] = n.extraSenders
             p[K.lite] = n.appearance.lite
+            p[K.glass] = n.appearance.glass
             p[K.updates] = n.updateChecks
             p[K.autoInstall] = n.autoInstallUpdates
             p[K.permsAsked] = n.permissionsAsked
