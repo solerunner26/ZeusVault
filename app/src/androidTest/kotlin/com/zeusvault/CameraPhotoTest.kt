@@ -67,8 +67,14 @@ class CameraPhotoTest {
 
         // Not granted: the permission is asked for, the camera is not started, and a refusal is explained.
         rule.onNodeWithText("New photo").performSemanticsAction(SemanticsActions.OnClick)
-        // Android's own permission prompt is now up; dismissing it is a refusal.
-        Thread.sleep(2500)
+        // Wait for Android's own permission prompt (slow to appear the first time after an install);
+        // dismissing it is a refusal. Pressing Back before it's up would land on Zeus Vault instead.
+        val deadline = System.currentTimeMillis() + 15_000
+        while (inst.uiAutomation.rootInActiveWindow?.packageName?.contains("permissioncontroller") != true) {
+            check(System.currentTimeMillis() < deadline) { "The camera permission prompt never appeared" }
+            Thread.sleep(200)
+        }
+        Thread.sleep(500)
         inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Camera permission is off", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, camera.hits)
