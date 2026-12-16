@@ -51,7 +51,7 @@ object DueEngine {
                 val next = rule.nextKey?.let { r.date(it) }
                 val anchor = next ?: rule.startKey?.let { r.date(it) } ?: return emptyList()
                 val end = rule.endKey?.let { r.date(it) }
-                val freq = r[rule.freqKey]
+                val freq = r[rule.freqKey]?.takeIf { it.isNotBlank() } ?: rule.defaultFreq
                 if (freq.equals("weekly", true)) {
                     var d = anchor
                     while (d < from) d = d.plusWeeks(1)
@@ -105,6 +105,7 @@ object DueEngine {
     private fun leadFor(rule: DueRule): Int = when (rule) {
         is DueRule.OnDate -> rule.leadDays
         is DueRule.MonthYear -> rule.leadDays
+        is DueRule.Periodic -> rule.leadDays
         else -> 7
     }
 
@@ -141,6 +142,7 @@ object DueEngine {
         r.type.id == "credit_card" && rule is DueRule.MonthlyDay -> "${r.title} card bill"
         r.type.id == "credit_card" || r.type.id == "debit_card" -> "${r.title} card expiry"
         rule is DueRule.MonthlyFromStart -> "${r.title} EMI"
+        r.type.id == "health_insurance" && rule is DueRule.Periodic -> "${r.title} renewal"
         r.type.id.endsWith("_insurance") && rule is DueRule.Periodic -> "${r.title} premium"
         r.type.id == "locker" -> "Locker rent"
         r.type.id == "money_lent" -> if (r["direction"] == "I borrowed") "Repay ${r.title}" else "${r.title} owes you"
@@ -280,7 +282,8 @@ enum class NoticeSlot { MORNING, EVENING }
 data class Notice(val item: DueItem, val text: String, val overdue: Boolean)
 
 /**
- * First notice [DueItem.leadDays] before the due date, then one every day; a second notice at 6 PM on the
+ * First notice [DueItem.leadDays] before the due date, then one every day (for leads over a week: at the
+ * lead, at 15 days, then daily in the last 7); a second notice at 6 PM on the
  * due date if unpaid; one "overdue" notice the next morning, after which it only shows in the Overdue list.
  */
 object NoticePlanner {
@@ -289,7 +292,9 @@ object NoticePlanner {
         val days = ChronoUnit.DAYS.between(date, it.date)
         when (slot) {
             NoticeSlot.MORNING -> when {
-                days in 0..it.leadDays.toLong() -> Notice(it, when (days) {
+                // Long lead times (Mediclaim renewals, card expiry) don't nag daily for a month: the first
+                // notice, one at 15 days, then daily in the last week.
+                days in 0..it.leadDays.toLong() && (it.leadDays <= 7 || days <= 7 || days == 15L || days == it.leadDays.toLong()) -> Notice(it, when (days) {
                     0L -> "${it.title} due today"
                     1L -> "${it.title} due tomorrow"
                     else -> "${it.title} due in $days days"

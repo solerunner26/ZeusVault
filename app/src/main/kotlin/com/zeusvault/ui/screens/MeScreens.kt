@@ -142,6 +142,7 @@ fun MeScreen() {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 RecordRow("Emergency sheet", "For your family", icon = ZIcons.Warning, peachIcon = true, onClick = { nav.navigate("planning/emergency") })
+                RecordRow("Mediclaim", "Health policies, claims and renewals", icon = ZIcons.Shield, onClick = { nav.navigate("mediclaim") })
                 RecordRow("Annual review", "The booklet's 10-point check", icon = ZIcons.Planning, onClick = { nav.navigate("planning/review") })
                 RecordRow("Reminders", "Every due date", icon = ZIcons.Bell, onClick = { nav.navigate("reminders") })
                 RecordRow("Reports", "Password-locked PDFs", icon = ZIcons.Pdf, onClick = { nav.navigate("reports") })

@@ -382,4 +382,32 @@ class DomainTest {
         assertNotNull(People.id("rec:5"))
         assertEquals("Meera, Kiran", People.display("rec:1,rec:2", mapOf("rec:1" to "Meera", "rec:2" to "Kiran")))
     }
+
+    @Test fun mediclaimRenewalComes30DaysAheadWithoutDailyNagging() {
+        // today is 15 Dec 2026 in these tests; the policy ends 14 Jan 2027 (30 days on).
+        val end = today.plusDays(30)
+        val policy = rec("health_insurance", "company" to "Star Health", "plan" to "Family Health Optima", "policy_no" to "P/1", "holder" to "You",
+            "sum_assured" to "500000", "premium" to "27400", "next_due" to end.toString())
+        val items = DueEngine.compute(listOf(policy), emptyList(), emptyList(), emptyList(), emptyList(), today, now)
+        val renewal = items.single()
+        assertEquals("Family Health Optima renewal", renewal.title)
+        assertEquals(30, renewal.leadDays)
+        fun noticeOn(daysBefore: Long) = NoticePlanner.notices(DueEngine.compute(listOf(policy), emptyList(), emptyList(), emptyList(), emptyList(), end.minusDays(daysBefore), now), end.minusDays(daysBefore), NoticeSlot.MORNING)
+        assertEquals("Family Health Optima renewal due in 30 days", noticeOn(30).single().text)
+        assertTrue(noticeOn(29).isEmpty())
+        assertTrue(noticeOn(20).isEmpty())
+        assertEquals(1, noticeOn(15).size)
+        assertTrue(noticeOn(10).isEmpty())
+        (0L..7L).forEach { assertEquals("notice $it days before", 1, noticeOn(it).size) }
+        // No frequency typed: it renews yearly, so next year's renewal follows.
+        val nextYear = DueEngine.occurrences(policy.type.dues.single(), policy, end.plusDays(1), end.plusYears(1))
+        assertEquals(listOf(end.plusYears(1)), nextYear)
+    }
+
+    @Test fun claimDocumentsDeadlineIsADue() {
+        val claim = rec("health_claim", "policy" to "rec:1", "member" to "Meera", "hospital" to "Apollo", "status" to "Documents pending", "docs_due" to today.plusDays(4).toString())
+        val due = DueEngine.compute(listOf(claim), emptyList(), emptyList(), emptyList(), emptyList(), today, now).single()
+        assertEquals(today.plusDays(4), due.date)
+        assertEquals(5, due.leadDays)
+    }
 }

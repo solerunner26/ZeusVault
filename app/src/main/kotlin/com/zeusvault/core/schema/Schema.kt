@@ -57,7 +57,13 @@ enum class LiabilityClass(val label: String) { LOANS("Property and vehicle loans
 /** How a record type feeds Payments and renewals. */
 sealed class DueRule(open val label: String) {
     /** Insurance premiums and subscriptions: next date from start and frequency, or an explicit next date. */
-    data class Periodic(override val label: String, val nextKey: String?, val startKey: String?, val freqKey: String, val amountKey: String?, val endKey: String? = null) : DueRule(label)
+    data class Periodic(
+        override val label: String, val nextKey: String?, val startKey: String?, val freqKey: String, val amountKey: String?, val endKey: String? = null,
+        /** How many days ahead the first notice comes. */
+        val leadDays: Int = 7,
+        /** Used when the frequency field is empty (Mediclaim renews yearly). */
+        val defaultFreq: String? = null,
+    ) : DueRule(label)
     /** EMIs: same day every month between start and end. */
     data class MonthlyFromStart(override val label: String, val startKey: String, val endKey: String, val amountKey: String?) : DueRule(label)
     /** Card bills: a day of the month. */
@@ -277,9 +283,60 @@ object Registry {
 
         // 4. Insurance
         RecordType("life_insurance", Category.INSURANCE, "Life insurance", "Life", "INS", fields = insuranceCore, titleKeys = listOf("plan", "company"), subtitle = ::insSub, brandKey = "company", nomineeKey = "nominee", holderKey = "holder", dues = premiumDues),
+        // Mediclaim. Same id and keys as the old "Health insurance", so existing records carry over.
         RecordType(
-            "health_insurance", Category.INSURANCE, "Health insurance", "Health", "INS", titleKeys = listOf("plan", "company"), subtitle = ::insSub, brandKey = "company", nomineeKey = "nominee", holderKey = "holder", dues = premiumDues,
-            fields = insuranceCore + fields { people("members", "Members covered"); phone("tpa_phone", "TPA / claims helpline") },
+            "health_insurance", Category.INSURANCE, "Mediclaim policy", "Health", "INS", titleKeys = listOf("plan", "company"),
+            subtitle = { m -> Mediclaim.subtitle(m) }, brandKey = "company", nomineeKey = "nominee", holderKey = "holder",
+            valueKeys = emptyList(),
+            dues = listOf(DueRule.Periodic("renewal", "next_due", "start", "frequency", "premium", leadDays = 30, defaultFreq = "Yearly")),
+            fields = fields {
+                person("holder", "Proposer (policy holder)", r = true)
+                brand("company", "Insurer", r = true, hint = "Star Health, HDFC ERGO, Niva Bupa…")
+                text("plan", "Plan name", hint = "Family Health Optima")
+                text("policy_no", "Policy number", r = true, p = true)
+                choice("policy_type", "Policy type", Mediclaim.policyTypes)
+                people("members", "Members covered")
+                money("sum_assured", "Sum insured")
+                money("top_up", "Top-up or super top-up cover", more = true)
+                money("bonus", "No-claim bonus earned", more = true)
+                date("start", "Policy start date")
+                date("next_due", "Renewal date (policy ends)", r = true)
+                money("premium", "Premium, with GST")
+                choice("frequency", "Premium paid", Choices.premiumFreq, more = true)
+                text("tpa", "Claims handled by (TPA)", hint = "Medi Assist, or the insurer itself")
+                phone("tpa_phone", "Claims helpline")
+                phone("insurer_phone", "Insurer customer care", more = true)
+                long("member_ids", "Health card or member IDs", p = true)
+                text("room_rent", "Room rent limit", more = true)
+                number("copay", "Co-pay %", more = true)
+                long("waiting", "Waiting periods (pre-existing diseases, specific illnesses)", more = true)
+                url("network", "Network hospitals list", more = true)
+                person("nominee", "Nominee")
+                text("advisor", "Agent or advisor", more = true)
+                phone("advisor_phone", "Agent phone", more = true)
+                link("pays_from", "Pays from", listOf("bank_account", "credit_card"), more = true)
+            },
+        ),
+        RecordType(
+            "health_claim", Category.INSURANCE, "Mediclaim claim", "Health claims", "CLM", titleKeys = listOf("hospital", "illness"),
+            subtitle = { m -> Mediclaim.claimSubtitle(m) },
+            dues = listOf(DueRule.OnDate("documents", "docs_due", leadDays = 5)),
+            fields = fields {
+                link("policy", "Policy", listOf("health_insurance"), r = true)
+                person("member", "Patient", r = true)
+                text("hospital", "Hospital", r = true)
+                text("illness", "Illness or treatment")
+                choice("claim_kind", "Claim type", listOf("Cashless", "Reimbursement"))
+                date("admitted", "Admitted on")
+                date("discharged", "Discharged on")
+                text("claim_no", "Claim number")
+                money("claimed", "Amount claimed")
+                money("approved", "Amount approved")
+                choice("status", "Status", Mediclaim.claimStatuses, r = true)
+                date("docs_due", "Documents due by")
+                date("settled_on", "Settled on", more = true)
+                long("notes", "Notes")
+            },
         ),
         RecordType(
             "vehicle_insurance", Category.INSURANCE, "Vehicle insurance", "Vehicle", "INS", titleKeys = listOf("vehicle", "company"), brandKey = "company", nomineeKey = "nominee", holderKey = "owner",

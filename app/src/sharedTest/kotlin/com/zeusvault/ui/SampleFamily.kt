@@ -29,7 +29,7 @@ object SampleFamily {
         "record/${ids["sbi"]}" to "20_bank_detail", "record/${ids["rbl"]}" to "21_card_detail", "record/${ids["lic"]}" to "22_policy_detail",
         "record/${ids["login"]}" to "23_login_detail", "record/${ids["meera"]}" to "24_family_detail", "record/${ids["lent"]}" to "25_lent_detail",
         "edit/credit_card/0" to "26_add_card", "edit/bank_account/0" to "27_add_bank", "edit/login/0" to "28_add_login", "add" to "29_add_picker", "import" to "29b_import",
-        "reminders" to "30_reminders", "calendar" to "31_calendar", "budgets" to "32_budgets", "expense/1" to "33_expense_edit",
+        "mediclaim" to "38_mediclaim", "reminders" to "30_reminders", "calendar" to "31_calendar", "budgets" to "32_budgets", "expense/1" to "33_expense_edit",
         "expense/0?mode=cash" to "34_cash_spend", "sms" to "35_sms", "expense_rules" to "36_rules", "reminder_new" to "37_custom_reminder",
         "planning/emergency" to "40_emergency", "planning/nominations" to "41_nominations", "planning/assets" to "42_assets",
         "planning/review" to "43_review", "planning/changelog" to "44_changelog", "planning/cashflow" to "45_cashflow", "reports" to "46_reports",
@@ -59,7 +59,11 @@ object SampleFamily {
         r.save(RecordDraft(typeId = "locker", fields = mapOf("bank" to "SBI", "locker_no" to "112", "rent" to "3540", "rent_renewal" to LocalDate.now().plusDays(16).toString(), "key_location" to "Kitchen drawer, blue pouch")))
         r.save(RecordDraft(typeId = "upi_id", fields = mapOf("upi" to "name@oksbi", "account" to People.link(sbi), "app" to "Google Pay")))
         ids["lic"] = r.save(RecordDraft(typeId = "life_insurance", fields = mapOf("holder" to "You", "company" to "LIC", "plan" to "LIC Jeevan Anand", "policy_no" to "88123307", "nominee" to People.link(meera), "sum_assured" to "2500000", "premium" to "24580", "frequency" to "Yearly", "start" to "2012-03-28", "next_due" to LocalDate.now().plusDays(3).toString(), "maturity" to "2033-03-28", "pays_from" to People.link(sbi))))
-        r.save(RecordDraft(typeId = "health_insurance", fields = mapOf("holder" to "You", "company" to "Star Health", "plan" to "Star family floater", "policy_no" to "1", "premium" to "27400", "frequency" to "Yearly", "next_due" to "2027-04-01", "nominee" to People.link(meera))))
+        val star = r.save(RecordDraft(typeId = "health_insurance", fields = mapOf("holder" to "You", "company" to "Star Health", "plan" to "Star family floater", "policy_no" to "1",
+            "policy_type" to "Family floater", "sum_assured" to "500000", "top_up" to "1000000", "members" to listOf("You", People.link(meera), People.link(aarav)).joinToString(","),
+            "premium" to "27400", "frequency" to "Yearly", "next_due" to java.time.LocalDate.now().plusDays(23).toString(), "tpa" to "Star Health (in-house)", "tpa_phone" to "18004252255", "nominee" to People.link(meera))))
+        r.save(RecordDraft(typeId = "health_claim", fields = mapOf("policy" to People.link(star), "member" to People.link(aarav), "hospital" to "Apollo Hospital", "illness" to "Dengue",
+            "claim_kind" to "Reimbursement", "admitted" to java.time.LocalDate.now().minusDays(12).toString(), "claimed" to "48600", "status" to "Documents pending", "docs_due" to java.time.LocalDate.now().plusDays(6).toString())))
         r.save(RecordDraft(typeId = "vehicle_insurance", fields = mapOf("owner" to "You", "company" to "ICICI Lombard", "vehicle" to "Car insurance", "reg_no" to "GJ01AB1234", "valid_to" to LocalDate.now().plusDays(1).toString(), "premium" to "9870")))
         r.save(RecordDraft(typeId = "property_loan", fields = mapOf("title" to "Home loan", "lender" to "HDFC Bank", "loan_no" to "9054", "loan_amount" to "4200000", "emi" to "31200", "emi_start" to "2021-04-05", "emi_end" to "2041-03-05", "outstanding" to "3380000", "co_borrower" to People.link(meera))))
         r.save(RecordDraft(typeId = "vehicle_loan", fields = mapOf("title" to "Car loan", "owner" to "You", "lender" to "SBI", "loan_no" to "77", "emi" to "12480", "emi_start" to "2023-06-10", "emi_end" to "2028-06-10", "outstanding" to "1040000")))

@@ -8,7 +8,8 @@ import com.zeusvault.core.schema.Validators
 
 /**
  * Reads text taken from a screenshot, PDF or Word file (on the phone) and works out what it holds
- * and where it belongs in the vault: cards, bank accounts, logins, UPI IDs and ID numbers.
+ * and where it belongs in the vault: cards, bank accounts, logins, UPI IDs, ID numbers and
+ * Mediclaim policies.
  * Nothing is saved here; the person reviews what was found first. CVVs are never kept.
  */
 object DocumentReader {
@@ -181,6 +182,8 @@ object DocumentReader {
             val masked = when (k) { "aadhaar" -> Validators.maskAadhaar(v); "pan" -> "•••••${v.takeLast(5)}"; else -> "••••${v.takeLast(4)}" }
             found += Found("my_profile", "$label on My profile", mapOf(k to v), shown = listOf(label to masked), toProfile = true, dedupeKey = "id:$k")
         }
+        // A Mediclaim policy schedule: one policy with everything it says, listed first.
+        MediclaimReader.read(clean)?.let { found.add(0, it) }
         return Result(found, cvvDropped)
     }
 

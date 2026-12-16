@@ -83,8 +83,9 @@ object People {
     fun link(id: Long) = "rec:$id"
 
     fun display(v: String, people: Map<String, String>): String {
-        if (v.contains(',') && v.split(',').all { isLink(it.trim()) }) {
-            return v.split(',').joinToString(", ") { display(it.trim(), people) }
+        // A list (people fields): each entry is a link or a typed name, in any mix.
+        if (v.contains(',') && v.split(',').any { isLink(it.trim()) }) {
+            return v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ") { display(it, people) }
         }
         return if (isLink(v)) people[v] ?: "Someone" else v
     }

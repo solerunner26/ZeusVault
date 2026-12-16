@@ -257,6 +257,19 @@ fun CategoryScreen(cat: Category) {
             }
         }
         if (list == null) { item { SkeletonRows() }; return@Screen }
+        if (cat == Category.INSURANCE) item {
+            // Mediclaim has its own page: family cover, renewals, who's covered and claims.
+            val health = list.filter { it.type.id == "health_insurance" }
+            val soonest = health.mapNotNull { r -> com.zeusvault.core.schema.Fmt.date(r["next_due"])?.let { r to it } }.minByOrNull { it.second }
+            ClayCard(Modifier.fillMaxWidth().testTag("mediclaim_entry"), tone = Tone.VIOLET_TINT, onClick = { nav.navigate("mediclaim") }, clickLabel = "Open Mediclaim") {
+                RecordRow(
+                    "Mediclaim", if (health.isEmpty()) "Add your health policy, or read it from its PDF"
+                        else listOfNotNull(plural(health.size, "policy", "policies"), soonest?.let { com.zeusvault.core.schema.Mediclaim.renewalText(it.first["next_due"]) }).joinToString(" · "),
+                    icon = ZIcons.Shield, subtitlePeach = soonest?.let { com.zeusvault.core.schema.Mediclaim.renewal(it.first["next_due"]) in setOf(com.zeusvault.core.schema.Mediclaim.Renewal.SOON, com.zeusvault.core.schema.Mediclaim.Renewal.URGENT, com.zeusvault.core.schema.Mediclaim.Renewal.LAPSED) } == true,
+                    onClick = { nav.navigate("mediclaim") },
+                )
+            }
+        }
         if (cat != Category.PLANNING) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChipRow(listOf("Name", "Date", "Amount"), sort) { sort = it }

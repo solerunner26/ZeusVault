@@ -141,6 +141,7 @@ object ImportSaver {
         f.typeId == "bank_account" -> all.any { it.type.id == "bank_account" && it["account_no"] == f.fields["account_no"] }
         f.typeId == "login" -> all.any { it.type.id == "login" && it["name"].equals(f.fields["name"], true) && it["username"] == f.fields["username"] }
         f.typeId == "upi_id" -> all.any { it.type.id == "upi_id" && it["upi"].equals(f.fields["upi"], true) }
+        f.typeId == "health_insurance" -> f.fields["policy_no"]?.let { no -> all.any { it.type.id == "health_insurance" && it["policy_no"].equals(no, true) } } == true
         else -> false
     }
 
@@ -157,10 +158,16 @@ object ImportSaver {
                 if (now == null) profileAdds[k] = v else if (!now.equals(v, true)) skipped += "${f.shown.first().first}: My profile already has a different one"
                 continue
             }
-            // Names on cards and accounts link to the family member with that name, when there is one.
+            // Names on cards, accounts and policies link to the family member with that name, when there is one.
+            fun person(v: String) = people.entries.firstOrNull {
+                it.value.equals(v, true) || it.value.split(' ').first().equals(v.split(' ').first(), true) && it.value.split(' ').last().equals(v.split(' ').last(), true)
+            }?.key ?: v
             val fields = f.fields.mapValues { (k, v) ->
-                if (k == "holder") people.entries.firstOrNull { it.value.equals(v, true) || it.value.split(' ').first().equals(v.split(' ').first(), true) && it.value.split(' ').last().equals(v.split(' ').last(), true) }?.key ?: v
-                else v
+                when (k) {
+                    "holder", "nominee" -> person(v)
+                    "members" -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",") { person(it) }
+                    else -> v
+                }
             }
             val id = s.records.save(RecordDraft(typeId = f.typeId, fields = fields, secrets = f.secrets, notes = note))
             saved += id to f.title
