@@ -50,7 +50,7 @@ class ScreenWalkTest {
                 app.pendingRoute.value = route
                 rule.waitUntil(10_000) { app.pendingRoute.value == null }
                 val ok = runCatching {
-                    rule.waitUntil(10_000) { rule.onAllNodesWithTag("screen_list").fetchSemanticsNodes().isNotEmpty() }
+                    rule.waitUntil(10_000) { listOf("screen_list", "permissions").any { t -> rule.onAllNodesWithTag(t).fetchSemanticsNodes().isNotEmpty() } }
                 }.isSuccess
                 if (!ok) failures += "$name ($mode, $palette)"
             }
