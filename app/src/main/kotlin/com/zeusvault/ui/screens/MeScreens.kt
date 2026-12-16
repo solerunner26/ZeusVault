@@ -403,7 +403,7 @@ fun BackupScreen() {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Text("Encrypted backup (.uvault)", style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text("The whole vault, locked with your recovery words or a separate backup password. Restoring needs that.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text("Everything: every record, photo, scan and PDF, your expenses and lists, and your settings. Locked with your recovery words or a separate backup password, which restoring needs.", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 RadioRow("Lock with my recovery words", null, method == BackupFormat.Method.PHRASE) { method = BackupFormat.Method.PHRASE }
                 RadioRow("Lock with a backup password", null, method == BackupFormat.Method.PASSWORD) { method = BackupFormat.Method.PASSWORD }
                 ClayField(if (method == BackupFormat.Method.PHRASE) "Your 24 recovery words" else "Backup password (12+ characters)", secret, { secret = it },

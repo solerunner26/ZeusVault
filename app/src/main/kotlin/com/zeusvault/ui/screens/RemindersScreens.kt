@@ -295,7 +295,7 @@ fun CustomReminderScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ClayField("Title *", title, { title = it }, hint = "Society maintenance")
-                    ClayField("Date (YYYY-MM-DD)", date, { date = it }, error = if (Fmt.date(date) == null) "Use YYYY-MM-DD" else null)
+                    com.zeusvault.ui.components.DateField("Date", date, { date = it }, error = Fmt.dateError(date, required = true).takeIf { date.isNotEmpty() }, testTag = "reminder_date")
                     ClayField("Amount", amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, prefix = "₹", keyboard = KeyboardType.Decimal)
                     ChipRow(listOf("None", "Monthly", "Yearly", "Custom"), repeat) { repeat = it }
                     if (repeat == "Custom") ClayField("Every how many days", every, { every = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)

@@ -40,6 +40,10 @@ data class Settings(
     val pinLength: Int = 4,
     val showcaseSeen: Boolean = false,
     val extraSenders: Set<String> = emptySet(),
+    /** Ask GitHub once a day whether a newer Zeus Vault has been released. */
+    val updateChecks: Boolean = true,
+    /** The first-run permission screen was shown (SMS, notifications, battery). */
+    val permissionsAsked: Boolean = false,
 )
 
 class DeviceSettings(private val context: Context) {
@@ -67,6 +71,9 @@ class DeviceSettings(private val context: Context) {
         val pinLength = intPreferencesKey("pin_length")
         val showcase = booleanPreferencesKey("showcase_seen")
         val senders = stringSetPreferencesKey("extra_senders")
+        val lite = booleanPreferencesKey("lite_mode")
+        val updates = booleanPreferencesKey("update_checks")
+        val permsAsked = booleanPreferencesKey("permissions_asked")
         val failures = intPreferencesKey("failures")
         val lockedUntil = longPreferencesKey("locked_until")
     }
@@ -82,6 +89,7 @@ class DeviceSettings(private val context: Context) {
             followSystem = p[K.followSystem] ?: false,
             palette = p[K.palette] ?: "violet",
             haptics = p[K.haptics] ?: true,
+            lite = p[K.lite] ?: false,
         ),
         autoLockSeconds = p[K.autoLock] ?: 60,
         wipeAfterFailures = p[K.wipe] ?: false,
@@ -100,6 +108,8 @@ class DeviceSettings(private val context: Context) {
         pinLength = p[K.pinLength] ?: 4,
         showcaseSeen = p[K.showcase] ?: false,
         extraSenders = p[K.senders] ?: emptySet(),
+        updateChecks = p[K.updates] ?: true,
+        permissionsAsked = p[K.permsAsked] ?: false,
     )
 
     val flow: Flow<Settings> = context.store.data.map(::read)
@@ -132,6 +142,9 @@ class DeviceSettings(private val context: Context) {
             p[K.pinLength] = n.pinLength
             p[K.showcase] = n.showcaseSeen
             p[K.senders] = n.extraSenders
+            p[K.lite] = n.appearance.lite
+            p[K.updates] = n.updateChecks
+            p[K.permsAsked] = n.permissionsAsked
         }
     }
 

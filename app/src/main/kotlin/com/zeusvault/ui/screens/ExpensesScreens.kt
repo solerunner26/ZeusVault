@@ -289,7 +289,7 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
                         listOf("CASH" to "Cash", "UPI" to "UPI", "CREDIT_CARD" to "Credit card", "DEBIT_CARD" to "Debit card", "NETBANKING" to "Net banking", "OTHER" to "Other")
                             .forEach { (k, l) -> Pill(l, selected = method == k, onClick = { method = k }) }
                     }
-                    ClayField("Date (YYYY-MM-DD)", date, { date = it }, error = if (Fmt.date(date) == null) "Use YYYY-MM-DD" else null)
+                    com.zeusvault.ui.components.DateField("Date", date, { date = it }, error = Fmt.dateError(date, required = true), testTag = "expense_date")
                     ClayField("Note", note, { note = it })
                     val linkable = accounts.filter { it.type.id in setOf("bank_account", "credit_card", "debit_card") }
                     if (linkable.isNotEmpty() && method != "CASH") {

@@ -173,6 +173,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
     var priority by remember { mutableStateOf("Medium") }
     var plannedFor by remember { mutableStateOf("") }
     var plannedDate by remember { mutableStateOf("") }
+    var saveTried by remember { mutableStateOf(false) }
     var remindDays by remember { mutableStateOf("3") }
     var notes by remember { mutableStateOf("") }
     var buying by remember { mutableStateOf(false) }
@@ -215,10 +216,8 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
                     }
                     ChipRow(listOf("High", "Medium", "Low"), priority) { priority = it }
                     ClayField("Planned for", plannedFor, { plannedFor = it }, hint = "January sale")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ClayField("Sale date (YYYY-MM-DD)", plannedDate, { plannedDate = it }, Modifier.weight(1f))
-                        ClayField("Remind days before", remindDays, { remindDays = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), keyboard = KeyboardType.Number)
-                    }
+                    com.zeusvault.ui.components.DateField("Sale date", plannedDate, { plannedDate = it }, error = com.zeusvault.core.schema.Fmt.dateError(plannedDate).takeIf { plannedDate.length >= 10 || saveTried })
+                    ClayField("Remind days before", remindDays, { remindDays = it.filter(Char::isDigit).take(2) }, keyboard = KeyboardType.Number)
                     ClayField("Notes", notes, { notes = it }, singleLine = false)
                 }
             }
@@ -235,6 +234,8 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ClayButton("Save", Modifier.fillMaxWidth().testTag("save_wish"), enabled = name.isNotBlank(), busy = busy.active) {
+                    saveTried = true
+                    if (Fmt.dateError(plannedDate) != null) { snacks.error("Check the sale date"); return@ClayButton }
                     busy.run {
                         s.lists.putWish((w ?: WishItemEntity(name = name, createdAt = System.currentTimeMillis())).copy(
                             name = name.trim(), linksJson = JSONArray(links.toList()).toString(),

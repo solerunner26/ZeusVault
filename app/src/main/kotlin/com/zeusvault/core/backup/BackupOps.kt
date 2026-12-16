@@ -22,6 +22,7 @@ object BackupOps {
             database = dbFile.readBytes(),
             attachments = BackupFormat.collectFiles(File(app.context.filesDir, "att_${s.slot.id}")),
             createdAt = System.currentTimeMillis(), records = s.db.records().count(),
+            settings = SettingsBackup.toJson(app.settings.current()),
         )
         BackupFormat.write(contents, secret, method)
     }
@@ -58,6 +59,7 @@ object BackupOps {
         att.deleteRecursively(); att.mkdirs()
         c.attachments.forEach { (name, bytes) -> if (!name.contains('/')) File(att, name).writeBytes(bytes) }
         val words = app.keys.adopt(c.vaultKey, c.fieldWrapKey, c.fieldPub, c.fieldPrivSealed, newPin, app.phrases)
+        c.settings?.let { json -> app.settings.update { SettingsBackup.apply(it, json) } }
         Crypto.wipe(c.vaultKey); Crypto.wipe(c.fieldWrapKey)
         words
     }

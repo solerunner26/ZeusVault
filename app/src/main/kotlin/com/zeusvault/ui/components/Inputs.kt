@@ -24,6 +24,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -208,5 +210,80 @@ fun ProgressCard(title: String, done: Int, total: Int, note: String? = null, onC
         ProgressTrack(if (total > 0) done / total.toFloat() else 0f)
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 6.dp)) }
         if (onCancel != null) Text("Cancel", color = c.peachInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp).clickable(onClick = onCancel))
+    }
+}
+
+/** Shows typed digits DDMMYYYY as DD-MM-YYYY, with the cursor kept in the right place. */
+private object DateDashes : VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val raw = text.text
+        val shown = com.zeusvault.core.schema.Fmt.dateShown(raw)
+        val map = object : androidx.compose.ui.text.input.OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                offset + (if (offset >= 2 && raw.length >= 2) 1 else 0) + (if (offset >= 4 && raw.length >= 4) 1 else 0)
+            override fun transformedToOriginal(offset: Int): Int =
+                (offset - (if (offset > 2) 1 else 0) - (if (offset > 5) 1 else 0)).coerceIn(0, raw.length)
+        }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(shown), map)
+    }
+}
+
+/**
+ * The one date field used everywhere a date is typed. The person types digits only, day first
+ * (07091985), and sees 07-09-1985; the dashes appear by themselves. The calendar button opens a
+ * picker. [iso] is the stored value: an ISO date, "" for empty, or, while typing is unfinished, the
+ * partial text shown (which no date parser accepts, so forms can't save it).
+ * Problems are explained under the field ("Month must be 01 to 12").
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun DateField(
+    label: String,
+    iso: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    testTag: String? = null,
+    pickerTitle: String = label,
+) {
+    val fmt = com.zeusvault.core.schema.Fmt
+    var digits by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(fmt.dateDigits(iso)) }
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // A new value from outside (picker, prefill, "fill from…") replaces what's in the box.
+    androidx.compose.runtime.LaunchedEffect(iso) {
+        val fromOutside = fmt.date(iso)
+        if (fromOutside != null && fmt.dateFromDigits(digits) != fromOutside) digits = fmt.dateDigits(iso)
+        if (iso.isEmpty() && digits.length == 8) digits = ""
+    }
+    fun emit(d: String) {
+        digits = d
+        onChange(fmt.dateFromDigits(d)?.toString() ?: if (d.isEmpty()) "" else fmt.dateShown(d))
+    }
+    // Mistakes show as soon as they're certain; an unfinished date is only flagged by the form on Save.
+    val problem = fmt.dateProblem(digits).takeIf { it != fmt.DATE_INCOMPLETE }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        ClayField(
+            label, digits, { emit(fmt.dateInput(it)) }, Modifier.weight(1f),
+            error = problem ?: error, hint = "DD-MM-YYYY", keyboard = KeyboardType.Number, testTag = testTag, visual = DateDashes,
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Spacer(Modifier.padding(top = 21.dp))
+            IconAction(ZIcons.Calendar, "Pick $pickerTitle from a calendar") { picking = true }
+        }
+    }
+    if (picking) {
+        val start = fmt.dateFromDigits(digits)?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        val state = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = start)
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    state.selectedDateMillis?.let { emit(fmt.dateDigits(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString())) }
+                    picking = false
+                }) { Text("OK") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) { androidx.compose.material3.DatePicker(state) }
     }
 }

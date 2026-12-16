@@ -27,6 +27,8 @@ data class AppearanceSettings(
     val followSystem: Boolean = false,
     val haptics: Boolean = true,
     val palette: String = "violet",
+    /** Lite mode: no animation and flat surfaces instead of soft clay shadows, for slower phones. */
+    val lite: Boolean = false,
 )
 
 /** Light by day, dark at night: pure function so it is unit-testable. */

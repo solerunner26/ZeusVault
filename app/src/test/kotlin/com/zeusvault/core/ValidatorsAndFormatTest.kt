@@ -153,4 +153,51 @@ class ValidatorsAndFormatTest {
         assertEquals("150000", Fmt.amountInput("1,50,000"))
         assertEquals("", Fmt.amountInput("abc"))
     }
+
+    @Test fun datesAreTypedDayMonthYearWithDashesAddedForYou() {
+        assertEquals("07091985", Fmt.dateInput("07091985"))
+        assertEquals("07-09-1985", Fmt.dateShown(Fmt.dateInput("07091985")))
+        assertEquals(LocalDate.of(1985, 9, 7), Fmt.dateFromDigits(Fmt.dateInput("07091985")))
+        // Separators the person types are ignored, whatever they are.
+        assertEquals("07091985", Fmt.dateInput("07/09/1985"))
+        assertEquals("07091985", Fmt.dateInput("07-09-1985"))
+        assertEquals("07091985", Fmt.dateInput("07.09.1985"))
+        // A day starting above 3 or a month starting above 1 gets its 0.
+        assertEquals("04", Fmt.dateInput("4"))
+        assertEquals("0405", Fmt.dateInput("045"))
+        assertEquals("07091985", Fmt.dateInput("7-9-1985"))
+        assertEquals("3112", Fmt.dateInput("3112"))
+        // Never more than 8 digits.
+        assertEquals("07091985", Fmt.dateInput("070919851"))
+        // Shown as typed so far.
+        assertEquals("", Fmt.dateShown(""))
+        assertEquals("0", Fmt.dateShown("0"))
+        assertEquals("07-", Fmt.dateShown("07"))
+        assertEquals("07-0", Fmt.dateShown("070"))
+        assertEquals("07-09-", Fmt.dateShown("0709"))
+        assertEquals("07-09-19", Fmt.dateShown("070919"))
+    }
+
+    @Test fun storedDatesRoundTripThroughTheTypedForm() {
+        assertEquals("07091985", Fmt.dateDigits("1985-09-07"))
+        assertEquals("07-09-1985", Fmt.dateTyped("1985-09-07"))
+        assertEquals("", Fmt.dateDigits(""))
+        assertEquals("", Fmt.dateDigits(null))
+        assertEquals("1985-09-07", Fmt.dateFromDigits(Fmt.dateDigits("1985-09-07")).toString())
+    }
+
+    @Test fun typedDateProblemsSayWhatIsWrong() {
+        assertNull(Fmt.dateProblem(""))
+        assertNull(Fmt.dateProblem("07091985"))
+        assertNull(Fmt.dateProblem("29022024"))                           // leap year
+        assertEquals("Day must be 01 to 31", Fmt.dateProblem("00"))
+        assertEquals("Month must be 01 to 12", Fmt.dateProblem("0713"))
+        assertEquals("Month must be 01 to 12", Fmt.dateProblem("0700"))
+        assertEquals("Enter the full date, like 07-09-1985", Fmt.dateProblem("070919"))
+        assertEquals("That month doesn't have day 31", Fmt.dateProblem("31042026"))
+        assertEquals("That month doesn't have day 29", Fmt.dateProblem("29022026"))
+        assertEquals("Year must be 1900 or later", Fmt.dateProblem("07090985"))
+        assertNull(Fmt.dateFromDigits("31042026"))
+        assertNull(Fmt.dateFromDigits("0709"))
+    }
 }

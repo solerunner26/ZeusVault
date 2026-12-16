@@ -33,6 +33,8 @@ object BackupFormat {
         val attachments: Map<String, ByteArray>,
         val createdAt: Long,
         val records: Int,
+        /** Device settings as JSON (see SettingsBackup); null in backups made before 1.2. */
+        val settings: String? = null,
     )
 
     enum class Method { PHRASE, PASSWORD }
@@ -45,6 +47,7 @@ object BackupFormat {
             .put("v", 1).put("method", method.name).put("salt", salt.b64())
             .put("m", kdf.memoryKiB).put("t", kdf.iterations).put("p", kdf.parallelism)
             .put("created", c.createdAt).put("records", c.records)
+            .put("files", c.attachments.size).put("settings", c.settings != null)
             .toString().toByteArray()
         val payload = ByteArrayOutputStream().use { bos ->
             ZipOutputStream(bos).use { zip ->
@@ -54,6 +57,7 @@ object BackupFormat {
                 zip.putNextEntry(ZipEntry("vault.db"))
                 zip.write(c.database)
                 zip.closeEntry()
+                c.settings?.let { zip.putNextEntry(ZipEntry("settings.json")); zip.write(it.toByteArray()); zip.closeEntry() }
                 c.attachments.forEach { (name, bytes) ->
                     zip.putNextEntry(ZipEntry("files/$name"))
                     zip.write(bytes)
@@ -99,6 +103,7 @@ object BackupFormat {
         Crypto.wipe(key)
         var keys: JSONObject? = null
         var db: ByteArray? = null
+        var settings: String? = null
         val files = mutableMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(payload)).use { zip ->
             while (true) {
@@ -107,6 +112,7 @@ object BackupFormat {
                 when {
                     e.name == "keys.json" -> keys = JSONObject(String(bytes))
                     e.name == "vault.db" -> db = bytes
+                    e.name == "settings.json" -> settings = String(bytes)
                     e.name.startsWith("files/") && !e.name.contains("..") -> files[e.name.removePrefix("files/")] = bytes
                 }
             }
@@ -114,7 +120,7 @@ object BackupFormat {
         val k = keys ?: throw BadBackup("Backup has no keys")
         return Contents(
             k.getString("vaultKey").unb64(), k.getString("fieldWrap").unb64(), k.getString("fieldPub"), k.getString("fieldPriv"),
-            db ?: throw BadBackup("Backup has no database"), files, h.optLong("created"), h.optInt("records"),
+            db ?: throw BadBackup("Backup has no database"), files, h.optLong("created"), h.optInt("records"), settings,
         )
     }
 

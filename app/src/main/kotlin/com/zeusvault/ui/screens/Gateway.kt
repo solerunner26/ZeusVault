@@ -195,11 +195,10 @@ fun Onboarding(app: AppContainer, onDone: () -> Unit) {
                 ClayField("Last name", last, { last = it }, hint = "Surname", error = if (showErrors && last.isBlank()) "Last name is needed" else null, testTag = "last_name")
                 ClayField("Mobile number", mobile, { mobile = it.filter(Char::isDigit).take(10) }, prefix = "+91", keyboard = KeyboardType.Phone, hint = "98250 12345", error = if (showErrors || mobile.length == 10) mobileErr else null, testTag = "mobile")
                 ClayField("Email (optional)", email, { email = it }, keyboard = KeyboardType.Email, hint = "you@example.com", error = Validators.validate(Check.EMAIL, email))
-                ClayField("Date of birth (optional, YYYY-MM-DD)", dob, { dob = it }, hint = "1990-03-12", keyboard = KeyboardType.Number,
-                    error = if (dob.isNotBlank() && runCatching { LocalDate.parse(dob) }.isFailure) "Use YYYY-MM-DD, like 1990-03-12" else null)
+                com.zeusvault.ui.components.DateField("Date of birth (optional)", dob, { dob = it }, error = if (showErrors) com.zeusvault.core.schema.Fmt.dateError(dob) else null, testTag = "dob")
                 ClayButton("Continue", Modifier.fillMaxWidth().testTag("continue")) {
                     showErrors = true
-                    val ok = first.isNotBlank() && last.isNotBlank() && mobileErr == null && Validators.validate(Check.EMAIL, email) == null && (dob.isBlank() || runCatching { LocalDate.parse(dob) }.isSuccess)
+                    val ok = first.isNotBlank() && last.isNotBlank() && mobileErr == null && Validators.validate(Check.EMAIL, email) == null && com.zeusvault.core.schema.Fmt.dateError(dob) == null
                     if (ok) step = 2 else haptics(Haptic.ERROR)
                 }
             }
@@ -472,11 +471,13 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var newWords by remember { mutableStateOf<List<String>>(emptyList()) }
+    var inside by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { u ->
             runCatching { context.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull()?.let { bytes ->
                 runCatching { BackupFormat.header(bytes) }.onSuccess { h ->
                     file = bytes; error = null
+                    inside = com.zeusvault.core.backup.BackupSummary.describe(h)
                     method = runCatching { BackupFormat.Method.valueOf(h.getString("method")) }.getOrDefault(BackupFormat.Method.PHRASE)
                 }.onFailure { error = it.message }
             }
@@ -491,7 +492,8 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
         }
         Text("Restore a backup", style = MaterialTheme.typography.headlineLarge, color = c.text)
         Text("Pick your .uvault file. The file is checked before anything is replaced.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
-        ClayButton(if (file == null) "Choose backup file" else "File chosen", Modifier.fillMaxWidth(), secondary = file != null) { picker.launch(arrayOf("*/*")) }
+        ClayButton(if (file == null) "Choose backup file" else "Choose a different file", Modifier.fillMaxWidth(), secondary = file != null) { picker.launch(arrayOf("*/*")) }
+        inside?.let { ClayCard(Modifier.fillMaxWidth().testTag("backup_summary"), tone = com.zeusvault.ui.components.Tone.VIOLET_TINT) { Text("In this backup", style = MaterialTheme.typography.titleSmall, color = c.muted); Text(it, style = MaterialTheme.typography.bodyMedium, color = c.text) } }
         if (file != null) {
             RadioRow("Recovery words", "The 24 words from when you made the backup", method == BackupFormat.Method.PHRASE) { method = BackupFormat.Method.PHRASE }
             RadioRow("Backup password", null, method == BackupFormat.Method.PASSWORD) { method = BackupFormat.Method.PASSWORD }

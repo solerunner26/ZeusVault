@@ -445,7 +445,7 @@ fun ViewerScreen(attachmentId: Long) {
         if (first != null) item {
             ClayCard(Modifier.fillMaxWidth()) {
                 SwitchRow("Expiry reminder", if (expiryOn && Fmt.date(expiry) != null) "60 days before ${Fmt.full(expiry)}" else "Remind 60 days before it expires", expiryOn) { expiryOn = it }
-                if (expiryOn) ClayField("Expiry date (YYYY-MM-DD)", expiry, { expiry = it })
+                if (expiryOn) com.zeusvault.ui.components.DateField("Expiry date", expiry, { expiry = it }, error = Fmt.dateError(expiry))
                 Spacer(Modifier.height(8.dp))
                 ClayButton("Save", secondary = true) {
                     scope.launch(Dispatchers.Main) {

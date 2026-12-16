@@ -12,8 +12,22 @@ class AutoLock(private val app: AppContainer) {
     private val handler = Handler(Looper.getMainLooper())
     private var lastTouch = SystemClock.elapsedRealtime()
     private var backgroundAt: Long? = null
-    /** Set while the app hands off to the system camera, file picker or a payment app. */
-    @Volatile var suspended = false
+    @Volatile private var suspendedAt = 0L
+
+    /**
+     * Set while the app hands off to the system camera, a file picker, Android settings or a payment
+     * app, so coming back doesn't land on the lock screen. It covers one trip out of the app: it ends
+     * when Zeus Vault is back on screen, and it runs out after [MAX_HANDOFF_MS] whatever happens.
+     */
+    var suspended: Boolean
+        get() = suspendedAt != 0L && SystemClock.elapsedRealtime() - suspendedAt < MAX_HANDOFF_MS
+        set(v) { suspendedAt = if (v) SystemClock.elapsedRealtime() else 0L }
+
+    companion object {
+        const val MAX_HANDOFF_MS = 10 * 60_000L
+        /** Turning the screen off locks, unless a hand-off (taking a photo, say) began this recently. */
+        const val SCREEN_OFF_GRACE_MS = 2 * 60_000L
+    }
 
     private val idleCheck = object : Runnable {
         override fun run() {
@@ -46,10 +60,16 @@ class AutoLock(private val app: AppContainer) {
     fun onForeground() {
         handler.removeCallbacks(backgroundLock)
         val at = backgroundAt
-        if (at != null && !suspended && SystemClock.elapsedRealtime() - at >= timeoutMs()) app.lock()
+        val handedOff = suspended
+        if (at != null && !handedOff && SystemClock.elapsedRealtime() - at >= timeoutMs()) app.lock()
         backgroundAt = null
+        // Back from the other app: the hand-off is over, normal locking resumes.
+        if (at != null) suspended = false
         touch()
     }
 
-    fun onScreenOff() { if (!suspended) app.lock() }
+    fun onScreenOff() {
+        val inGrace = suspendedAt != 0L && SystemClock.elapsedRealtime() - suspendedAt < SCREEN_OFF_GRACE_MS
+        if (!inGrace) app.lock()
+    }
 }

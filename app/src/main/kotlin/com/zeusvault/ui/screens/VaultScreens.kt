@@ -20,14 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -636,7 +633,7 @@ private fun RepaymentDialog(onDismiss: () -> Unit, onAdd: (LocalDate, BigDecimal
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ClayField("Amount", amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, keyboard = KeyboardType.Decimal, prefix = "₹")
-                ClayField("Date (YYYY-MM-DD)", date, { date = it })
+                com.zeusvault.ui.components.DateField("Date", date, { date = it }, error = Fmt.dateError(date).takeIf { date.length >= 10 })
             }
         },
         confirmButton = {
@@ -674,7 +671,6 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
     var more by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var storedSecrets by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var datePickerFor by remember { mutableStateOf<String?>(null) }
     val all by remember(s) { s.records.all() }.collectAsStateWithLifecycle(emptyList())
     val people = remember(all) { s.records.peopleOf(all) }
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
@@ -705,7 +701,7 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         val v = if (f.secret) secretValues[f.key] ?: "" else values[f.key] ?: ""
         if (f.required && v.isBlank() && !(f.secret && f.key in storedSecrets)) return if (showErrors) "${f.label} is needed" else null
         if (f.check != null && v.isNotBlank()) return Validators.validate(f.check, v).takeIf { showErrors || v.length >= 4 }
-        if (f.type == FieldType.DATE && v.isNotBlank() && Fmt.date(v) == null) return "Use YYYY-MM-DD"
+        if (f.type == FieldType.DATE && v.isNotBlank() && Fmt.date(v) == null) return Fmt.dateError(v).takeIf { showErrors || v.length >= 10 }
         if (f.type == FieldType.MONEY && v.isNotBlank() && Fmt.parseMoney(v) == null) return "Enter an amount, like 24580"
         return null
     }
@@ -714,6 +710,9 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         showErrors = true
         val bad = type.fields.firstOrNull { errorFor(it) != null }
         if (bad != null) { haptics(Haptic.ERROR); snacks.show("Check ${bad.label}"); if (bad.more) more = true; return null }
+        listOf("lastChecked" to "Last checked", "nextReview" to "Next review").firstOrNull { (k, _) -> Fmt.dateError(common[k]) != null }?.let { (_, label) ->
+            haptics(Haptic.ERROR); snacks.show("Check $label"); more = true; return null
+        }
         val newId = s.records.save(
             RecordDraft(
                 id = id.takeIf { it != 0L }, typeId = typeId, fields = values.toMap(),
@@ -746,7 +745,7 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    main.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, onDate = { datePickerFor = it }, storeFullCard = settings?.storeFullCardNumbers == true) }
+                    main.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, storeFullCard = settings?.storeFullCardNumbers == true) }
                 }
             }
         }
@@ -759,11 +758,11 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
         if (more) item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    extra.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, onDate = { datePickerFor = it }, storeFullCard = false) }
+                    extra.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, storeFullCard = false) }
                     PersonPicker("Belongs to", common["belongsTo"], people) { common["belongsTo"] = it ?: "" }
                     ClayField("Document location", common["docLocation"] ?: "", { common["docLocation"] = it }, hint = "Steel cupboard, file 2")
-                    ClayField("Last checked (YYYY-MM-DD)", common["lastChecked"] ?: "", { common["lastChecked"] = it })
-                    ClayField("Next review (YYYY-MM-DD)", common["nextReview"] ?: "", { common["nextReview"] = it })
+                    com.zeusvault.ui.components.DateField("Last checked", common["lastChecked"] ?: "", { common["lastChecked"] = it }, error = Fmt.dateError(common["lastChecked"]).takeIf { showErrors })
+                    com.zeusvault.ui.components.DateField("Next review", common["nextReview"] ?: "", { common["nextReview"] = it }, error = Fmt.dateError(common["nextReview"]).takeIf { showErrors })
                     ClayField("Notes", common["notes"] ?: "", { common["notes"] = it }, singleLine = false)
                     ClayField("Tags (comma separated)", common["tags"] ?: "", { common["tags"] = it })
                     ClayField("Reference code", common["refCode"] ?: "", { common["refCode"] = it }, hint = "Made for you, like ${type.code} 01")
@@ -781,15 +780,6 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
             }
         }
     }
-    datePickerFor?.let { key ->
-        val state = rememberDatePickerState(initialSelectedDateMillis = Fmt.date(values[key])?.atStartOfDay(ZoneId.of("UTC"))?.toInstant()?.toEpochMilli())
-        DatePickerDialog(onDismissRequest = { datePickerFor = null }, confirmButton = {
-            TextButton(onClick = {
-                state.selectedDateMillis?.let { values[key] = Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate().toString() }
-                datePickerFor = null
-            }) { Text("OK") }
-        }) { DatePicker(state) }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -802,7 +792,6 @@ private fun FieldEditor(
     people: Map<String, String>,
     all: List<VaultRecord>,
     errorFor: (FieldDef) -> String?,
-    onDate: (String) -> Unit,
     storeFullCard: Boolean,
 ) {
     val c = Clay.colors
@@ -880,11 +869,7 @@ private fun FieldEditor(
                 if (sugg.isNotEmpty()) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { sugg.forEach { b -> Pill(b.name, onClick = { values[f.key] = b.name }) } }
             }
         }
-        f.type == FieldType.DATE -> Row(verticalAlignment = Alignment.Bottom) {
-            ClayField(label + " (YYYY-MM-DD)", v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint ?: "2026-12-20", keyboard = KeyboardType.Number, testTag = "field_${f.key}")
-            Spacer(Modifier.width(8.dp))
-            IconAction(ZIcons.Calendar, "Pick ${f.label}") { onDate(f.key) }
-        }
+        f.type == FieldType.DATE -> com.zeusvault.ui.components.DateField(label, v, { values[f.key] = it }, error = errorFor(f), testTag = "field_${f.key}", pickerTitle = f.label)
         f.type == FieldType.REPAYMENTS -> {
             val reps = Repayments.parse(v)
             Column {

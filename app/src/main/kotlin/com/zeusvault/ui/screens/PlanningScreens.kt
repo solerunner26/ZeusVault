@@ -301,7 +301,7 @@ fun AnnualReviewScreen() {
     var owner by remember { mutableStateOf("") }
     var target by remember { mutableStateOf("") }
     fun save(newChecks: List<Boolean> = checks, newActions: List<JSONObject> = actions) = scope.launch(Dispatchers.Main) {
-        s.planning.putReview(AnnualReviewEntity(year, JSONArray(newChecks).toString(), JSONArray(newActions).toString(), next, withWhom.ifBlank { null }))
+        s.planning.putReview(AnnualReviewEntity(year, JSONArray(newChecks).toString(), JSONArray(newActions).toString(), next.takeIf { Fmt.date(it) != null } ?: review?.nextReview ?: LocalDate.now().plusYears(1).withDayOfMonth(1).toString(), withWhom.ifBlank { null }))
     }
     Screen("Annual review", listOfNotNull(withWhom.takeIf { it.isNotBlank() }?.let { "With $it" }, "Next review ${Fmt.monthYear(next)}").joinToString(" · "), onBack = { nav.popBackStack() }) {
         item {
@@ -322,7 +322,7 @@ fun AnnualReviewScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClayField("Reviewed with", withWhom, { withWhom = it }, hint = "Meera")
-                    ClayField("Next review (YYYY-MM-DD)", next, { next = it })
+                    com.zeusvault.ui.components.DateField("Next review", next, { next = it })
                     ClayButton("Save review", secondary = true) { save() }
                 }
             }
@@ -332,12 +332,10 @@ fun AnnualReviewScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 actions.forEachIndexed { i, a -> RecordRow(a.optString("text"), listOfNotNull(a.optString("owner").ifBlank { null }, a.optString("target").ifBlank { null }?.let { "by ${Fmt.dayMonth(it)}" }).joinToString(" · "), icon = ZIcons.Check, onClick = { save(newActions = actions.filterIndexed { k, _ -> k != i }) }) }
                 ClayField("New action", action, { action = it })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ClayField("Owner", owner, { owner = it }, Modifier.weight(1f))
-                    ClayField("Target date", target, { target = it }, Modifier.weight(1f), hint = "2027-01-31")
-                }
+                ClayField("Owner", owner, { owner = it })
+                com.zeusvault.ui.components.DateField("Target date (optional)", target, { target = it }, error = Fmt.dateError(target).takeIf { target.length >= 10 })
                 Spacer(Modifier.height(8.dp))
-                ClayButton("Add action", enabled = action.isNotBlank()) {
+                ClayButton("Add action", enabled = action.isNotBlank() && Fmt.dateError(target) == null) {
                     save(newActions = actions + JSONObject().put("text", action).put("owner", owner).put("target", target)); action = ""; owner = ""; target = ""
                 }
             }

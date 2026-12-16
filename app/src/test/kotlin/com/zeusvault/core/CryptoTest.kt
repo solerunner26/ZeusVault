@@ -228,4 +228,59 @@ class CryptoTest {
         assertNotNull(fresh.fieldPrivate(Slot.MAIN, u.fieldWrapKey))
         assertTrue(fresh.phraseMatches(newWords, phrases))
     }
+
+    @Test fun backupCarriesSettingsAndSaysWhatIsInside() {
+        val k = keys()
+        val created = k.create("2580", phrases)
+        val (pub, priv) = k.fieldKeysForBackup(Slot.MAIN)
+        val entropy = phrases.toEntropy(created.phrase)!!
+        val mine = com.zeusvault.core.session.Settings(
+            appearance = com.zeusvault.ui.theme.AppearanceSettings(mode = com.zeusvault.ui.theme.ThemeMode.DARK, palette = "forest", lite = true, lightFrom = java.time.LocalTime.of(7, 15)),
+            autoLockSeconds = 30, reminderMinuteOfDay = 8 * 60 + 30, smsEnabled = true, extraSenders = setOf("AD-MYBANK"),
+            widgetsShowAmounts = true, notifShowAmounts = true, updateChecks = false,
+            // Phone-only values that must not travel:
+            lastBackupAt = 99, hintsShown = setOf("x"), showcaseSeen = true, pinLength = 6,
+        )
+        val json = com.zeusvault.core.backup.SettingsBackup.toJson(mine)
+        val contents = BackupFormat.Contents(created.unwrapped.vaultKey, created.unwrapped.fieldWrapKey, pub, priv, "DB".toByteArray(),
+            mapOf("a.bin" to byteArrayOf(1), "b.bin" to byteArrayOf(2)), 5, 12, json)
+        val file = BackupFormat.write(contents, entropy, BackupFormat.Method.PHRASE, KdfParams.TEST)
+        val h = BackupFormat.header(file)
+        assertEquals(2, h.getInt("files"))
+        assertTrue(h.getBoolean("settings"))
+        val summary = com.zeusvault.core.backup.BackupSummary.describe(h)
+        assertTrue(summary, summary.contains("12 records") && summary.contains("2 photos and files") && summary.contains("your settings"))
+        // The settings themselves are inside the encrypted part, never in the readable header.
+        assertFalse(String(file, Charsets.ISO_8859_1).contains("AD-MYBANK"))
+
+        val back = BackupFormat.read(file, entropy)
+        val restored = com.zeusvault.core.backup.SettingsBackup.apply(com.zeusvault.core.session.Settings(), back.settings!!)
+        assertEquals(com.zeusvault.ui.theme.ThemeMode.DARK, restored.appearance.mode)
+        assertEquals("forest", restored.appearance.palette)
+        assertTrue(restored.appearance.lite)
+        assertEquals(java.time.LocalTime.of(7, 15), restored.appearance.lightFrom)
+        assertEquals(30, restored.autoLockSeconds)
+        assertEquals(8 * 60 + 30, restored.reminderMinuteOfDay)
+        assertTrue(restored.smsEnabled && restored.widgetsShowAmounts && restored.notifShowAmounts)
+        assertEquals(setOf("AD-MYBANK"), restored.extraSenders)
+        assertFalse(restored.updateChecks)
+        assertEquals(0L, restored.lastBackupAt)
+        assertEquals(emptySet<String>(), restored.hintsShown)
+        assertFalse(restored.showcaseSeen)
+        assertEquals(4, restored.pinLength)
+    }
+
+    @Test fun oldBackupsWithoutSettingsStillRestore() {
+        val k = keys()
+        val created = k.create("2580", phrases)
+        val (pub, priv) = k.fieldKeysForBackup(Slot.MAIN)
+        val entropy = phrases.toEntropy(created.phrase)!!
+        val file = BackupFormat.write(BackupFormat.Contents(created.unwrapped.vaultKey, created.unwrapped.fieldWrapKey, pub, priv, "DB".toByteArray(), emptyMap(), 5, 3), entropy, BackupFormat.Method.PHRASE, KdfParams.TEST)
+        assertNull(BackupFormat.read(file, entropy).settings)
+        assertTrue(com.zeusvault.core.backup.BackupSummary.describe(BackupFormat.header(file)).contains("no settings"))
+        // A damaged settings entry changes nothing rather than breaking the restore.
+        val now = com.zeusvault.core.session.Settings(autoLockSeconds = 300)
+        assertEquals(now, com.zeusvault.core.backup.SettingsBackup.apply(now, "{not json"))
+        assertEquals(300, com.zeusvault.core.backup.SettingsBackup.apply(now, "{\"autoLockSeconds\": -5, \"reminderMinuteOfDay\": 99999}").autoLockSeconds)
+    }
 }

@@ -54,6 +54,72 @@ object Fmt {
     fun money(v: Long): String = money(BigDecimal.valueOf(v))
 
     /** ₹1.42 Cr, ₹44.2 L, ₹46,790. */
+    // ---- Dates as typed: DD-MM-YYYY (Indian order). Stored as ISO yyyy-MM-dd inside the vault. ----
+
+    /** "1985-09-07" -> "07091985"; anything that isn't a full ISO date -> its digits, at most 8. */
+    fun dateDigits(iso: String?): String {
+        val d = date(iso) ?: return (iso ?: "").filter { it.isDigit() }.take(8)
+        return "%02d%02d%04d".format(d.dayOfMonth, d.monthValue, d.year)
+    }
+
+    /**
+     * Digits as the person types them. Separators, spaces and letters are dropped, so "07/09/1985",
+     * "07-09-1985" and "07091985" all end up the same. A first day digit above 3 or a first month
+     * digit above 1 can only be a single digit, so its 0 is added: "4" -> "04", "0412" -> "0412",
+     * "045" -> "0405".
+     */
+    fun dateInput(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        val out = StringBuilder()
+        for (ch in digits) {
+            if (out.length >= 8) break
+            when (out.length) {
+                0 -> if (ch > '3') out.append('0')
+                2 -> if (ch > '1') out.append('0')
+            }
+            out.append(ch)
+        }
+        return out.toString().take(8)
+    }
+
+    /** "070919" -> "07-09-19", "07" -> "07-": what the field shows, dashes added for the person. */
+    fun dateShown(digits: String): String = buildString {
+        digits.forEachIndexed { i, ch -> append(ch); if ((i == 1 || i == 3) && i < 7) append('-') }
+    }
+
+    /** A full, real date from 8 digits DDMMYYYY, or null. */
+    fun dateFromDigits(digits: String): LocalDate? {
+        if (digits.length != 8) return null
+        return runCatching { LocalDate.of(digits.substring(4).toInt(), digits.substring(2, 4).toInt(), digits.substring(0, 2).toInt()) }.getOrNull()
+    }
+
+    const val DATE_INCOMPLETE = "Enter the full date, like 07-09-1985"
+
+    /** What's wrong with a typed date, in words; null when it's empty or a real date. */
+    fun dateProblem(digits: String): String? {
+        if (digits.isEmpty()) return null
+        val day = digits.take(2).toIntOrNull()
+        val month = if (digits.length >= 4) digits.substring(2, 4).toInt() else null
+        return when {
+            digits.length >= 2 && (day == null || day !in 1..31) -> "Day must be 01 to 31"
+            month != null && month !in 1..12 -> "Month must be 01 to 12"
+            digits.length < 8 -> DATE_INCOMPLETE
+            digits.substring(4).toInt() < 1900 -> "Year must be 1900 or later"
+            dateFromDigits(digits) == null -> "That month doesn't have day $day"
+            else -> null
+        }
+    }
+
+    /** For forms on Save: why a date value can't be saved, or null. Blank is fine unless [required]. */
+    fun dateError(value: String?, required: Boolean = false): String? = when {
+        value.isNullOrBlank() -> if (required) "Add a date" else null
+        date(value) != null -> null
+        else -> dateProblem(dateInput(value)) ?: DATE_INCOMPLETE
+    }
+
+    /** A stored ISO date shown the way it's typed: "1985-09-07" -> "07-09-1985". */
+    fun dateTyped(iso: String?): String = date(iso)?.let { dateShown(dateDigits(iso)) } ?: (iso ?: "")
+
     /** What's typed into an amount field: digits and one dot, at most 2 decimals, commas and spaces dropped. */
     fun amountInput(raw: String): String {
         val kept = raw.filter { it.isDigit() || it == '.' }
