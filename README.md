@@ -8,6 +8,12 @@ Everything stays on the phone, encrypted. No account, no server, no analytics. T
 one thing only: checking a public GitHub repository for a newer Zeus Vault and downloading it, over HTTPS,
 with nothing from the vault sent. That can be switched off in Me > Updates.
 
+## For developers and AI tools
+
+Start with [AGENTS.md](AGENTS.md). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+how-tos: [docs/RECIPES.md](docs/RECIPES.md) · file index: [docs/CODEMAP.md](docs/CODEMAP.md) ·
+testing and releases: [docs/TESTING_AND_RELEASE.md](docs/TESTING_AND_RELEASE.md) · [CHANGELOG.md](CHANGELOG.md).
+
 ## What's inside
 
 | Area | Highlights |

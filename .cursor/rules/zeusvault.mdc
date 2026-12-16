@@ -1,0 +1,6 @@
+---
+description: Zeus Vault project guide
+alwaysApply: true
+---
+Read AGENTS.md at the repository root first. It routes each kind of task to the few files to open and
+lists the rules that protect people's data. Details in docs/ARCHITECTURE.md, docs/RECIPES.md, docs/CODEMAP.md.
