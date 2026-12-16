@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ import com.zeusvault.scan.ImageOps
 import com.zeusvault.scan.OcrFields
 import com.zeusvault.scan.Quad
 import com.zeusvault.scan.ScanFilter
+import com.zeusvault.scan.ShareDoc
 import com.zeusvault.ui.LocalApp
 import com.zeusvault.ui.LocalAuth
 import com.zeusvault.ui.LocalNav
@@ -104,10 +106,8 @@ import kotlin.coroutines.resume
 
 data class ScanPage(val raw: Bitmap, var quad: Quad, var filter: ScanFilter, var side: String, val cvv: MutableList<RectF> = mutableListOf())
 
-internal suspend fun ocr(b: Bitmap): com.google.mlkit.vision.text.Text? = suspendCancellableCoroutine { cont ->
-    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(b, 0))
-        .addOnSuccessListener { cont.resume(it) }.addOnFailureListener { cont.resume(null) }
-}
+/** On-phone text reading; waits for the model if it is still loading after app start. */
+internal suspend fun ocr(b: Bitmap): com.google.mlkit.vision.text.Text? = com.zeusvault.scan.OcrEngine.read(b)
 
 /** On a card back, the CVV is a lone 3 or 4 digit group: find it and cover it, with a box you can move. */
 internal suspend fun findCvv(b: Bitmap): List<RectF> {
@@ -136,7 +136,10 @@ private fun renderPdf(context: android.content.Context, uri: Uri): List<Bitmap> 
 }.getOrDefault(emptyList())
 
 @Composable
-fun ScannerScreen(recordId: Long, kind: String) {
+fun ScannerScreen(recordId: Long, kindArg: String) {
+    // "newdoc_import" = make a new document from a photo or PDF; "import" = add a file to a record.
+    val importing = kindArg == "import" || kindArg.endsWith("_import")
+    val kind = if (kindArg == "import") "import" else kindArg.removeSuffix("_import")
     val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
@@ -146,9 +149,13 @@ fun ScannerScreen(recordId: Long, kind: String) {
     val scope = rememberCoroutineScope()
     val pages = remember { mutableStateListOf<ScanPage>() }
     var current by remember { mutableStateOf(0) }
-    var capturing by remember { mutableStateOf(kind != "import") }
-    var title by remember { mutableStateOf(if (kind == "card") "Card" else "Document") }
+    var capturing by remember { mutableStateOf(!importing) }
+    var title by remember { mutableStateOf(when (kind) { "card" -> "Card"; "newcert" -> "Certificate"; else -> "Document" }) }
+    // Two sides (cards and IDs like Aadhaar): front, then back. "newdoc" and "newcert" make their record on save.
+    val twoSided = kind == "card" || kind == "id"
+    val makesRecord = recordId == 0L && (kind == "newdoc" || kind == "newcert")
     var saving by remember { mutableStateOf(false) }
+    var createdId by remember { mutableStateOf<Long?>(null) }
     var found by remember { mutableStateOf<List<OcrFields.Found>>(emptyList()) }
     var hasCam by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCam = it }
@@ -156,15 +163,15 @@ fun ScannerScreen(recordId: Long, kind: String) {
     LaunchedEffect(record) { record?.let { title = it.title } }
 
     fun nextSide() = when {
-        kind == "card" && pages.isEmpty() -> "front"
-        kind == "card" && pages.size == 1 -> "back"
+        (twoSided || kind == "newdoc") && pages.isEmpty() -> "front"
+        (twoSided || kind == "newdoc") && pages.size == 1 -> "back"
         else -> "page"
     }
     fun addPage(b: Bitmap, q: Quad?) {
         val p = ScanPage(b, q ?: Quad.FULL, ScanFilter.COLOUR, nextSide())
         pages += p
         current = pages.lastIndex
-        if (p.side == "back") scope.launch(Dispatchers.Main) { val boxes = withContext(Dispatchers.Default) { findCvv(b) }; p.cvv.clear(); p.cvv.addAll(boxes); pages[pages.indexOf(p)] = p.copy() }
+        if (p.side == "back" && kind == "card") scope.launch(Dispatchers.Main) { val boxes = withContext(Dispatchers.Default) { findCvv(b) }; p.cvv.clear(); p.cvv.addAll(boxes); pages[pages.indexOf(p)] = p.copy() }
     }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach { u -> readBitmap(context, u)?.let { addPage(it, null) } }; if (uris.isNotEmpty()) capturing = false }
@@ -183,8 +190,8 @@ fun ScannerScreen(recordId: Long, kind: String) {
         }
         CameraCapture(
             title = "Scan $title",
-            subtitle = if (kind == "card") "${if (pages.isEmpty()) "Front" else "Back"} · page ${pages.size + 1}" else "Page ${pages.size + 1}",
-            onCaptured = { b, q -> addPage(b, q); if (kind != "card" || pages.size >= 2) capturing = false },
+            subtitle = if (twoSided) "${if (pages.isEmpty()) "Front" else "Back"} · page ${pages.size + 1}" else "Page ${pages.size + 1}",
+            onCaptured = { b, q -> addPage(b, q); if (!twoSided || pages.size >= 2) capturing = false },
             onGallery = { gallery.launch("image/*") },
             onPdf = { pdf.launch(arrayOf("application/pdf")) },
             onDone = { capturing = false },
@@ -193,7 +200,7 @@ fun ScannerScreen(recordId: Long, kind: String) {
         )
         return
     }
-    if (kind == "import" && pages.isEmpty()) {
+    if (importing && pages.isEmpty()) {
         Screen("Add photo or PDF", onBack = { nav.popBackStack() }) {
             item { ClayButton("Choose photos", Modifier.fillMaxWidth()) { gallery.launch("image/*") } }
             item { ClayButton("Choose a PDF", Modifier.fillMaxWidth(), secondary = true) { pdf.launch(arrayOf("application/pdf")) } }
@@ -205,7 +212,7 @@ fun ScannerScreen(recordId: Long, kind: String) {
     Screen("Scan $title", "${pages.size} page${if (pages.size == 1) "" else "s"} · encrypted on save", onBack = { nav.popBackStack() }, bottomPadding = false) {
         if (page != null) item {
             QuadEditor(page) { q -> pages[current] = page.copy(quad = q) }
-            if (page.side == "back") Text("CVV covered automatically. Drag the box to adjust.", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+            if (page.side == "back" && kind == "card") Text("CVV covered automatically. Drag the box to adjust.", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 6.dp))
         }
         if (page != null) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,6 +240,8 @@ fun ScannerScreen(recordId: Long, kind: String) {
             }
         }
         item {
+            val ocrReady by com.zeusvault.scan.OcrEngine.ready.collectAsStateWithLifecycle()
+            if (!ocrReady) Text("Getting the text reader ready on this phone. Saving waits for it, a few seconds at most.", style = MaterialTheme.typography.bodySmall, color = c.muted)
             ClayField("Name", title, { title = it })
         }
         item {
@@ -241,6 +250,7 @@ fun ScannerScreen(recordId: Long, kind: String) {
                 scope.launch(Dispatchers.Main) {
                     val group = Crypto.randomBytes(8).joinToString("") { "%02x".format(it) }
                     var allText = ""
+                    val saved = mutableListOf<AttachmentEntity>()
                     withContext(Dispatchers.Default) {
                         pages.forEachIndexed { i, p ->
                             var b = ImageOps.warp(p.raw, p.quad)
@@ -250,20 +260,32 @@ fun ScannerScreen(recordId: Long, kind: String) {
                             allText += " " + text
                             val name = s.files.newName()
                             val size = s.files.write(name, ImageOps.jpeg(b))
-                            s.db.attachments().insert(AttachmentEntity(
+                            val a = AttachmentEntity(
                                 recordId = recordId.takeIf { it > 0 }, name = title.trim().ifBlank { "Scan" }, mime = "image/jpeg", fileName = name, kind = "scan",
                                 side = p.side, pageIndex = i, groupId = group, ocrText = OcrFields.searchable(text),
                                 expiry = if (i == 0) OcrFields.extract(text).firstOrNull { it.fieldKey == "expiry" }?.value else null, size = size, createdAt = System.currentTimeMillis(),
-                            ))
+                            )
+                            saved += a.copy(id = s.db.attachments().insert(a))
                         }
-                        OcrFields.searchable(allText).takeIf { it.isNotBlank() }?.let {
-                            s.db.search().insert(SearchEntity("a:$group", "attachment", record?.type?.category?.name ?: "DOCUMENTS", title, it))
+                        when {
+                            // A new document or certificate: the app files it, then opens it to check.
+                            makesRecord -> {
+                                val newId = com.zeusvault.core.smart.SmartFiling.fileNew(s, kind, allText)
+                                saved.forEach { s.db.attachments().update(it.copy(recordId = newId)) }
+                                s.records.reindex(newId)
+                                createdId = newId
+                            }
+                            recordId > 0 -> com.zeusvault.core.smart.SmartFiling.fillEmpty(s, recordId, allText)
+                            else -> OcrFields.searchable(allText).takeIf { it.isNotBlank() }?.let {
+                                s.db.search().insert(SearchEntity("a:$group", "attachment", "DOCUMENTS", title, it))
+                            }
                         }
                     }
                     found = OcrFields.extract(allText)
                     saving = false
                     app.refreshAll()
                     snacks.show("Scan saved, encrypted")
+                    createdId?.let { nid -> nav.popBackStack(); nav.navigate("record/$nid"); return@launch }
                     if (found.isEmpty()) nav.popBackStack()
                 }
             }
@@ -455,11 +477,57 @@ fun ViewerScreen(attachmentId: Long) {
                 }
             }
         }
+        if (first != null && pages.any { it.second != null }) item {
+            val context = LocalContext.current
+            val sides = pages.count { it.first.side == "front" || it.first.side == "back" } >= 2
+            val looksLikeId = remember(pages) { pages.any { p -> OcrFields.extract(p.first.ocrText ?: "").isNotEmpty() } || first.name.contains("aadhaar", true) || sides }
+            var asPdf by remember { mutableStateOf(false) }
+            var hideIds by remember(looksLikeId) { mutableStateOf(true) }
+            var sharing by remember { mutableStateOf(false) }
+            ClayCard(Modifier.fillMaxWidth().testTag("share_doc")) {
+                Text("Share", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(if (pages.size > 1) "All ${pages.size} pages go together, ${if (sides) "front and back " else ""}as one file." else "Shared as a copy; your vault keeps the original.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(8.dp))
+                ChipRow(listOf("One image", "PDF"), if (asPdf) "PDF" else "One image") { asPdf = it == "PDF" }
+                SwitchRow("Hide Aadhaar and ID numbers", "Covers all but the last 4 digits, like a masked Aadhaar", hideIds) { hideIds = it }
+                Spacer(Modifier.height(6.dp))
+                ClayButton(if (sharing) "Preparing…" else "Share", Modifier.fillMaxWidth(), enabled = !sharing) {
+                    sharing = true
+                    scope.launch(Dispatchers.Main) {
+                        var covered = 0
+                        val out = withContext(Dispatchers.Default) {
+                            val bmps = pages.mapNotNull { it.second }.map { b -> if (hideIds) ShareDoc.mask(b).also { covered += it.second }.first else b }
+                            if (asPdf) ShareDoc.pdf(bmps, sidesOnOnePage = sides && bmps.size == 2) else ShareDoc.jpeg(ShareDoc.combine(bmps))
+                        }
+                        sharing = false
+                        if (hideIds && covered == 0 && looksLikeId) snacks.show("No ID number found to cover. Check before sending.")
+                        com.zeusvault.ui.screens.shareFile(context, app, out, first.name + if (hideIds && covered > 0) " masked" else "", if (asPdf) "pdf" else "jpg", if (asPdf) "application/pdf" else "image/jpeg")
+                    }
+                }
+            }
+        }
+        if (first != null) item {
+            var name by remember(first.name) { mutableStateOf(first.name) }
+            ClayCard(Modifier.fillMaxWidth()) {
+                ClayField("Name", name, { name = it }, testTag = "scan_name")
+                if (name.isNotBlank() && name != first.name) {
+                    Spacer(Modifier.height(8.dp))
+                    ClayButton("Rename", secondary = true) {
+                        scope.launch(Dispatchers.Main) {
+                            pages.forEach { (a, _) -> s.db.attachments().update(a.copy(name = name.trim())) }
+                            pages = pages.map { (a, b) -> a.copy(name = name.trim()) to b }
+                            snacks.show("Renamed")
+                        }
+                    }
+                }
+            }
+        }
         if (first != null) item {
             ClayButton("Delete scan", Modifier.fillMaxWidth(), peach = true) {
                 scope.launch(Dispatchers.Main) {
                     pages.forEach { (a, _) -> s.files.delete(a.fileName); s.db.attachments().delete(a) }
                     first.groupId?.let { s.db.search().remove("a:$it") }
+                    first.recordId?.let { s.records.reindex(it) }
                     snacks.show("Scan deleted"); nav.popBackStack()
                 }
             }

@@ -20,7 +20,10 @@ import java.time.LocalDate
 data class ReportRow(val label: String, val value: String)
 data class ReportBlock(val title: String, val subtitle: String? = null, val rows: List<ReportRow> = emptyList(), val images: List<ByteArray> = emptyList())
 data class ReportSection(val heading: String, val blocks: List<ReportBlock>)
-data class ReportDoc(val title: String, val subtitle: String, val sections: List<ReportSection>) {
+/** Who made the report: printed as a stamp at the end and on every page's footer. */
+data class Stamp(val name: String, val phone: String?, val date: LocalDate)
+
+data class ReportDoc(val title: String, val subtitle: String, val sections: List<ReportSection>, val stamp: Stamp? = null) {
     val pageEstimate: Int get() = maxOf(1, (sections.sumOf { s -> 3 + s.blocks.sumOf { 2 + it.rows.size + it.images.size * 12 } } + 47) / 48)
 }
 
@@ -41,6 +44,7 @@ object ReportBuilder {
             type == FieldType.MONEY -> Fmt.money(v)
             type == FieldType.DATE -> Fmt.full(v)
             type == FieldType.REPAYMENTS -> com.zeusvault.core.domain.Repayments.parse(v).joinToString("; ") { "${Fmt.full(it.date)} ${Fmt.money(it.amount)}" }
+            private && o.hideFullNumbers && type == FieldType.LONG_TEXT -> "Hidden"
             private && o.hideFullNumbers -> "XXXX " + v.filter { !it.isWhitespace() }.takeLast(4)
             else -> v
         }
@@ -55,7 +59,7 @@ object ReportBuilder {
             }
             valueOf(r, f.key, f.type, f.private, people, o)?.let { rows += ReportRow(f.label, it) }
         }
-        r.docLocation?.let { rows += ReportRow("Document location", it) }
+        r.docLocation?.let { rows += ReportRow("Paper original kept at", it) }
         r.lastChecked?.let { rows += ReportRow("Last checked", Fmt.full(it)) }
         r.notes?.let { rows += ReportRow("Notes", it) }
         return ReportBlock(r.title, "${r.refCode} · ${r.type.title}", rows, if (o.includeScans) images else emptyList())

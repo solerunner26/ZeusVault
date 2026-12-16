@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -104,29 +105,89 @@ object Updater {
 
     private fun get(url: String): String = open(url).let { c -> try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() } }
 
-    /** Downloads into the app's private cache and checks the file. Returns the APK or throws with a reason. */
+    /**
+     * Downloads into the app's private cache and checks the file. Returns the APK or throws with a reason.
+     * GitHub's file servers allow byte ranges, so the APK comes down over 4 connections at once (one
+     * connection is often slow on mobile networks); if ranges aren't offered it falls back to one stream.
+     * Progress is reported at most 8 times a second.
+     */
     suspend fun download(context: Context, r: Release, onProgress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "ZeusVault-${r.version}.apk")
-        val c = open(r.apkUrl)
-        val total = c.contentLengthLong.takeIf { it > 0 } ?: r.apkSize
-        val sha = MessageDigest.getInstance("SHA-256")
-        try {
-            c.inputStream.use { input ->
-                out.outputStream().use { o ->
-                    val buf = ByteArray(64 * 1024); var done = 0L
-                    while (true) {
-                        val n = input.read(buf); if (n < 0) break
-                        o.write(buf, 0, n); sha.update(buf, 0, n); done += n
-                        onProgress(done, total)
+        val done = java.util.concurrent.atomic.AtomicLong(0)
+        var lastReport = 0L
+        fun report(total: Long) {
+            val now = System.nanoTime()
+            if (now - lastReport > 125_000_000L || done.get() >= total) { lastReport = now; onProgress(done.get(), total) }
+        }
+        // Follow GitHub's redirect once to the file server, so every part asks the same final address.
+        val first = open(r.apkUrl)
+        val finalUrl = first.url.toString()
+        val total = first.contentLengthLong.takeIf { it > 0 } ?: r.apkSize
+        val ranges = first.getHeaderField("Accept-Ranges")?.contains("bytes") == true && total > 4L * 1024 * 1024
+        if (!ranges) {
+            try {
+                first.inputStream.use { input ->
+                    out.outputStream().use { o ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) { val n = input.read(buf); if (n < 0) break; o.write(buf, 0, n); done.addAndGet(n.toLong()); report(total) }
                     }
                 }
+            } finally { first.disconnect() }
+        } else {
+            first.disconnect()
+            java.io.RandomAccessFile(out, "rw").use { it.setLength(total) }
+            val parts = 4
+            val size = (total + parts - 1) / parts
+            kotlinx.coroutines.coroutineScope {
+                (0 until parts).map { i ->
+                    val from = i * size
+                    val to = minOf(total, from + size) - 1
+                    async { part(finalUrl, from, to, out, done) { report(total) } }
+                }.forEach { it.await() }
             }
-        } finally { c.disconnect() }
+        }
+        onProgress(done.get(), total)
+        if (out.length() != total) { out.delete(); error("The download stopped early. Try again.") }
+        val sha = MessageDigest.getInstance("SHA-256")
+        out.inputStream().use { i -> val buf = ByteArray(256 * 1024); while (true) { val n = i.read(buf); if (n < 0) break; sha.update(buf, 0, n) } }
         val hex = sha.digest().joinToString("") { "%02x".format(it) }
         if (r.sha256 != null && r.sha256 != hex) { out.delete(); error("The download was damaged (checksum didn't match). Try again.") }
         verify(context, out)
         out
+    }
+
+    /** One byte range of the APK, written at its place in the file; retried up to 3 times from where it stopped. */
+    private fun part(url: String, from: Long, to: Long, out: File, done: java.util.concurrent.atomic.AtomicLong, report: () -> Unit) {
+        var pos = from
+        var tries = 0
+        while (pos <= to) {
+            try {
+                val u = URL(url)
+                require(u.protocol == "https" && u.host in ALLOWED_HOSTS.split(',')) { "Refusing to contact ${u.host}" }
+                val c = (u.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000; readTimeout = 30_000
+                    setRequestProperty("Range", "bytes=$pos-$to")
+                    setRequestProperty("User-Agent", "ZeusVault-updater")
+                }
+                try {
+                    if (c.responseCode != 206) throw HttpError(c.responseCode)
+                    java.io.RandomAccessFile(out, "rw").use { f ->
+                        f.seek(pos)
+                        c.inputStream.use { input ->
+                            val buf = ByteArray(256 * 1024)
+                            while (pos <= to) {
+                                val n = input.read(buf, 0, minOf(buf.size.toLong(), to - pos + 1).toInt()); if (n < 0) break
+                                f.write(buf, 0, n); pos += n; done.addAndGet(n.toLong()); report()
+                            }
+                        }
+                    }
+                } finally { c.disconnect() }
+            } catch (e: Exception) {
+                if (++tries >= 3) throw e
+            }
+        }
     }
 
     /** Same package, newer, same signing key; throws with a plain reason otherwise. */

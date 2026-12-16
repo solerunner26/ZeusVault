@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import com.zeusvault.ui.selectTab
 import com.zeusvault.ui.theme.screenBackground
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.Arrangement
@@ -122,7 +123,7 @@ fun HomeScreen() {
     ) {
         item {
             Row(Modifier.testTag("home"), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(photo, profile?.get("first_name") ?: "", 48)
+                ProfileSwitcher(list ?: emptyList(), photo)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("$greeting${profile?.get("first_name")?.let { ", $it" } ?: ""}", style = MaterialTheme.typography.bodyMedium, color = c.muted)
@@ -134,6 +135,7 @@ fun HomeScreen() {
             }
         }
         if (list == null) { item { SkeletonRows(5) }; return@LazyColumn }
+        item { ActiveProfileCard(list) }
         item {
             ClayCard(Modifier.fillMaxWidth().appear(0).testTag("net_worth"), tone = Tone.HERO, onClick = { nav.navigate("planning/assets") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +186,7 @@ fun HomeScreen() {
                     Text("due this month", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.navigate("expenses") }) {
+                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.selectTab("expenses") }) {
                         Text("Spent in ${ym.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.titleSmall, color = c.muted)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(money(spent, hide), style = MaterialTheme.typography.headlineSmall.tabular, color = c.text, modifier = Modifier.weight(1f), maxLines = 1)
@@ -192,7 +194,7 @@ fun HomeScreen() {
                         }
                         if (budgetTotal.signum() > 0) Text("${(spent.toFloat() * 100 / budgetTotal.toFloat()).toInt()}% of budget", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
-                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.navigate("expenses") }) {
+                    ClayCard(Modifier.fillMaxWidth().weight(1f).heightIn(min = 115.dp), onClick = { nav.selectTab("expenses") }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconBlob(ZIcons.Warning, peach = true, size = 36.dp, iconSize = 18.dp)
                             Spacer(Modifier.width(10.dp))
@@ -209,7 +211,7 @@ fun HomeScreen() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                     QuickAdd(ZIcons.Card, "Card", false) { nav.navigate("edit/credit_card/0") }
                     QuickAdd(ZIcons.Shield, "Policy", true) { nav.navigate("add/INSURANCE") }
-                    QuickAdd(ZIcons.Document, "Document", false) { nav.navigate("edit/document_location/0") }
+                    QuickAdd(ZIcons.Document, "Document", false) { nav.navigate("scan/0/newdoc") }
                     QuickAdd(ZIcons.Rupee, "Cash spend", true) { nav.navigate("expense/0?mode=cash") }
                 }
             }

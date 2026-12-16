@@ -24,6 +24,7 @@ object SettingsBackup {
         .put("haptics", s.appearance.haptics)
         .put("lite", s.appearance.lite)
         .put("glass", s.appearance.glass)
+        .put("style", s.appearance.style.name)
         .put("autoLockSeconds", s.autoLockSeconds)
         .put("wipeAfterFailures", s.wipeAfterFailures)
         .put("widgetsShowAmounts", s.widgetsShowAmounts)
@@ -52,7 +53,8 @@ object SettingsBackup {
                 palette = j.optString("palette", a.palette).ifBlank { a.palette },
                 haptics = j.optBoolean("haptics", a.haptics),
                 lite = j.optBoolean("lite", a.lite),
-                glass = j.optBoolean("glass", a.glass),
+                style = com.zeusvault.ui.theme.SurfaceStyle.of(j.optString("style"))
+                    ?: if (j.has("glass")) (if (j.optBoolean("glass")) com.zeusvault.ui.theme.SurfaceStyle.GLASS else com.zeusvault.ui.theme.SurfaceStyle.CLAY) else a.style,
             ),
             autoLockSeconds = j.optInt("autoLockSeconds", current.autoLockSeconds).takeIf { it >= 0 } ?: current.autoLockSeconds,
             wipeAfterFailures = j.optBoolean("wipeAfterFailures", current.wipeAfterFailures),

@@ -37,6 +37,9 @@ object SampleFamily {
         "lists" to "54_wishlist", "wish/1" to "55_wish_edit", "subscriptions" to "56_subscriptions", "lent" to "57_lent",
         "settings/appearance" to "60_appearance", "settings/security" to "61_security", "settings/backup" to "62_backup",
         "settings/notifications" to "63_notifications", "settings/decoy" to "64_decoy",
+        "category/EDUCATION" to "70_education", "profile/${ids["aarav"]}" to "71_profile_child", "profile/${ids["meera"]}" to "72_profile_spouse",
+        "education/${ids["aarav"]}" to "73_education_child", "record/${ids["aadhaar"]}" to "74_document_detail", "edit/certificate/0" to "75_add_certificate",
+        "record/${ids["cert"]}" to "76_certificate_detail", "edit/document_location/0" to "77_add_document",
     )
 
     suspend fun seed(s: Session, app: AppContainer) {
@@ -46,6 +49,7 @@ object SampleFamily {
         val meera = r.save(RecordDraft(typeId = "family_member", fields = mapOf("relation" to "Spouse", "name" to "Meera", "blood_group" to "O+", "dob" to "1990-03-12", "mobile" to "9825012345", "email" to "meera@example.com", "pan" to "ABCDE4141F", "aadhaar" to "234567890124")))
         ids["meera"] = meera
         val aarav = r.save(RecordDraft(typeId = "family_member", fields = mapOf("relation" to "Child", "name" to "Aarav", "school" to "Green Valley School", "dob" to "2015-06-01")))
+        ids["aarav"] = aarav
         r.save(RecordDraft(typeId = "family_member", fields = mapOf("relation" to "Father", "name" to "Ramesh", "blood_group" to "B+")))
         val kiran = r.save(RecordDraft(typeId = "important_contact", fields = mapOf("name" to "Kiran", "relation" to "Brother", "mobile1" to "9879022110", "mobile2" to "9879022111")))
         r.save(RecordDraft(typeId = "key_person", fields = mapOf("role" to "Family doctor", "name" to "Dr. Shah", "contact1" to "9825099887")))
@@ -75,6 +79,13 @@ object SampleFamily {
         r.save(RecordDraft(typeId = "gold_item", fields = mapOf("item_type" to "Necklace", "purity" to "22K", "weight" to "24.5", "storage" to "SBI locker", "current_value" to "180000")))
         r.save(RecordDraft(typeId = "document_location", fields = mapOf("document" to "Property documents", "original_location" to "SBI locker 112, red file", "copy" to "true", "reviewed_on" to "2026-12-02")))
         r.save(RecordDraft(typeId = "document_location", fields = mapOf("document" to "Insurance policies", "original_location" to "Steel cupboard, file 2", "copy" to "false")))
+        ids["aadhaar"] = r.save(RecordDraft(typeId = "document_location", fields = mapOf("document" to "Aadhaar", "person" to People.link(meera), "doc_no" to "234567890124")))
+        r.save(RecordDraft(typeId = "document_location", fields = mapOf("document" to "Passport", "person" to "You", "doc_no" to "K1234567", "expiry" to "2031-05-20")))
+        ids["cert"] = r.save(RecordDraft(typeId = "certificate", fields = mapOf("person" to People.link(aarav), "title" to "Class 5 report card", "level" to "Primary (class 1 to 5)", "year" to "2025", "institution" to "Green Valley School", "result" to "A1")))
+        r.save(RecordDraft(typeId = "certificate", fields = mapOf("person" to People.link(aarav), "title" to "Inter-school chess, first prize", "level" to "Competition or olympiad", "year" to "2025", "institution" to "District chess board", "result" to "First")))
+        r.save(RecordDraft(typeId = "certificate", fields = mapOf("person" to People.link(aarav), "title" to "Swimming, 50 m freestyle", "level" to "Sports", "year" to "2024", "result" to "Silver")))
+        r.save(RecordDraft(typeId = "certificate", fields = mapOf("person" to People.link(meera), "title" to "MBA, Finance", "level" to "Post-graduation", "year" to "2014", "institution" to "Gujarat University", "result" to "First class")))
+        r.save(RecordDraft(typeId = "stock", fields = mapOf("company" to "Tata Consultancy Services", "symbol" to "TCS", "exchange" to "NSE", "holder" to "You", "quantity" to "40", "avg_price" to "3120", "invested" to "124800", "current_value" to "162400")))
         r.save(RecordDraft(typeId = "online_account", fields = mapOf("service" to "Google", "username" to "yourname@gmail.com"), secrets = mapOf("password" to "q8!Lr2mZ")))
         ids["login"] = r.save(RecordDraft(typeId = "login", fields = mapOf("name" to "HDFC NetBanking", "username" to "50381172", "website" to "netbanking.hdfcbank.com", "group" to "Banking", "rotate" to "Every 6 months",
             "custom" to """[{"k":"cf_security_answer","l":"Security answer","s":true}]"""), secrets = mapOf("password" to "t7#Kq2v!Lm9x", "cf_security_answer" to "Navrangpura")))

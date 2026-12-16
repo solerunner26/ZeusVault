@@ -115,7 +115,7 @@ fun iconFor(c: Category) = when (c) {
     Category.INSURANCE -> ZIcons.Shield; Category.BANKING -> ZIcons.Bank; Category.LOANS -> ZIcons.Loan
     Category.INVESTMENTS -> ZIcons.Chart; Category.PROPERTY -> ZIcons.Gold; Category.CONTACTS -> ZIcons.Contacts
     Category.PLANNING -> ZIcons.Planning; Category.PASSWORDS -> ZIcons.Key; Category.SUBSCRIPTIONS -> ZIcons.Repeat
-    Category.LENT -> ZIcons.Handshake
+    Category.LENT -> ZIcons.Handshake; Category.EDUCATION -> ZIcons.Book
 }
 
 fun routeFor(c: Category) = when (c) {
@@ -146,9 +146,9 @@ fun VaultScreen() {
     val sub: Map<Category, String> = mapOf(
         Category.BANKING to listOf("bank_account" to "account", "credit_card" to "card", "locker" to "locker", "upi_id" to "UPI ID").map { (t, l) -> plural(list?.count { it.type.id == t } ?: 0, l) }.joinToString(" · "),
     )
-    val defaultOrder = Category.booklet.drop(1) + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
+    val defaultOrder = Category.booklet.drop(1).flatMap { if (it == Category.DOCUMENTS) listOf(it, Category.EDUCATION) else listOf(it) } + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
     val ordered = VaultOrder.apply(orderPref, defaultOrder)
-    Screen("Vault", list?.let { "${plural(it.size, "record")} in 10 sections" } ?: "Opening your vault…", actions = {
+    Screen("Vault", list?.let { "${plural(it.size, "record")} in ${Category.booklet.size + 1} sections" } ?: "Opening your vault…", actions = {
         IconAction(if (reordering) ZIcons.Check else ZIcons.Filter, if (reordering) "Done reordering" else "Reorder sections") { reordering = !reordering }
         Spacer(Modifier.width(8.dp))
         IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") }
@@ -244,7 +244,10 @@ fun CategoryScreen(cat: Category) {
     var sort by remember { mutableStateOf("Name") }
     var person by remember { mutableStateOf<String?>(null) }
     val people by remember(s) { s.records.people() }.collectAsStateWithLifecycle(emptyMap())
+    val files by remember(s) { s.db.attachments().allFlow() }.collectAsStateWithLifecycle(emptyList())
+    val withFiles = remember(files) { files.mapNotNull { it.recordId }.toSet() }
     val list = records
+    if (cat == Category.EDUCATION) { EducationScreen(list, people, files); return }
     Screen(cat.title, "${plural(list?.size ?: 0, "record")} · ${cat.blurb}", onBack = { nav.popBackStack() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
         if (cat == Category.PLANNING) {
             planningPages.groupBy { it.first }.forEach { (group, pages) ->
@@ -268,6 +271,19 @@ fun CategoryScreen(cat: Category) {
                     icon = ZIcons.Shield, subtitlePeach = soonest?.let { com.zeusvault.core.schema.Mediclaim.renewal(it.first["next_due"]) in setOf(com.zeusvault.core.schema.Mediclaim.Renewal.SOON, com.zeusvault.core.schema.Mediclaim.Renewal.URGENT, com.zeusvault.core.schema.Mediclaim.Renewal.LAPSED) } == true,
                     onClick = { nav.navigate("mediclaim") },
                 )
+            }
+        }
+        if (cat == Category.DOCUMENTS) item {
+            ClayCard(Modifier.fillMaxWidth().testTag("add_document"), tone = Tone.VIOLET_TINT) {
+                Text("Add a document", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("Scan it (both sides for Aadhaar, PAN and licences) or pick a photo or PDF. The app works out what it is and whose, on this phone.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayButton("Scan", Modifier.weight(1f)) { nav.navigate("scan/0/newdoc") }
+                    ClayButton("Photo or PDF", Modifier.weight(1f), secondary = true) { nav.navigate("scan/0/newdoc_import") }
+                }
+                Spacer(Modifier.height(4.dp))
+                Pill("Or type the details", onClick = { nav.navigate("edit/document_location/0") })
             }
         }
         if (cat != Category.PLANNING) item {
@@ -311,13 +327,13 @@ fun CategoryScreen(cat: Category) {
         }
         if (cat == Category.DOCUMENTS && list.isNotEmpty()) {
             val docs = list.filter { it.type.id == "document_location" }
+            val scanned = docs.count { it.id in withFiles }
             item {
                 ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
-                    Text("Review checklist", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    val checked = docs.count { it["reviewed_on"] != null }
-                    Text("$checked of ${docs.size} checked", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    Text("Digital copies", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    Text(if (scanned == docs.size) "Every document has its scan or file" else "$scanned of ${docs.size} have a scan or file. Open one to add it.", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     Spacer(Modifier.height(8.dp))
-                    ProgressTrack(if (docs.isEmpty()) 0f else checked / docs.size.toFloat())
+                    ProgressTrack(if (docs.isEmpty()) 0f else scanned / docs.size.toFloat())
                 }
             }
         }
@@ -515,14 +531,36 @@ fun RecordDetail(id: Long) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 r.belongsTo?.let { FieldLine("Belongs to", People.display(it, people)) {} }
-                r.docLocation?.let { FieldLine("Document location", it) {} }
+                r.docLocation?.let { FieldLine("Paper original kept at", it) {} }
                 FieldLine("Last checked", r.lastChecked?.let { Fmt.full(it) } ?: "Never") { Pill("Mark checked", onClick = { scope.launch(Dispatchers.Main) { s.records.markChecked(id); snacks.show("Marked checked") } }) }
                 r.nextReview?.let { FieldLine("Next review", Fmt.full(it)) {} }
                 r.notes?.let { FieldLine("Notes", it) {} }
                 if (r.tags.isNotEmpty()) FieldLine("Tags", r.tags.joinToString(", ")) {}
             }
         }
-        item { SectionHeader("Attachments", attachments.count { it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }) }
+        val docLike = r.type.id == "document_location" || r.type.id == "certificate"
+        val scanKind = when {
+            r.type.id.endsWith("_card") -> "card"
+            r.type.id == "document_location" && com.zeusvault.core.schema.Documents.hasTwoSides(r["document"]) -> "id"
+            else -> "document"
+        }
+        val files = attachments.filter { it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }
+        if (docLike && files.isEmpty()) item {
+            ClayCard(Modifier.fillMaxWidth().testTag("add_document_file"), tone = Tone.VIOLET_TINT) {
+                Text("Add the ${if (r.type.id == "certificate") "certificate" else "document"}", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(
+                    if (scanKind == "id") "Scan the front, then the back. They are kept encrypted and shared together as one image or PDF."
+                    else "Scan it with the camera or pick a photo or PDF. It is kept encrypted, never in your gallery.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayButton("Scan", Modifier.weight(1f)) { nav.navigate("scan/$id/$scanKind") }
+                    ClayButton("Photo or PDF", Modifier.weight(1f), secondary = true) { nav.navigate("scan/$id/import") }
+                }
+            }
+        }
+        item { SectionHeader(if (docLike) "Scans and files" else "Attachments", files.size) }
         item {
             val hintKey = "scan"
             val showHint = settings?.hintsShown?.contains(hintKey) == false
@@ -532,7 +570,7 @@ fun RecordDetail(id: Long) {
                         val a = pages.first()
                         Pill("${a.name}${if (pages.size > 1) " · ${pages.size} pages" else ""}", onClick = { nav.navigate("viewer/${a.id}") })
                     }
-                    Pill("+ Scan", onClick = { nav.navigate("scan/$id/${if (r.type.id.endsWith("_card")) "card" else "document"}") })
+                    Pill("+ Scan", onClick = { nav.navigate("scan/$id/$scanKind") })
                     Pill("+ Photo or PDF", onClick = { nav.navigate("scan/$id/import") })
                 }
                 if (showHint) HintBubble("Scan cards and papers here. Scans stay encrypted, never in your gallery.") {
@@ -606,6 +644,16 @@ fun FieldLine(label: String, value: String, mono: Boolean = false, trailing: @Co
         }
         trailing()
     }
+}
+
+/** Any file to the share sheet via a private cache file that is deleted on the next share. */
+fun shareFile(context: android.content.Context, app: com.zeusvault.core.session.AppContainer, bytes: ByteArray, name: String, ext: String, mime: String) {
+    val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+    val f = java.io.File(dir, name.replace(Regex("[^A-Za-z0-9 ]"), "").trim().ifEmpty { "Zeus Vault" } + "." + ext)
+    f.writeBytes(bytes)
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+    app.autoLock.suspended = true
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
 }
 
 /** Saves a PDF to the share sheet via a private cache file that is deleted on the next share. */
@@ -699,6 +747,8 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
             storedSecrets = s.db.secrets().forRecord(id).map { it.fieldKey }.toSet()
         } else {
             parsePrefill(prefill).forEach { (k, v) -> if (type.field(k)?.secret == true) secretValues[k] = v else values[k] = v }
+            // A new record made while a family member's profile is open belongs to them.
+            Profiles.ownerKey(type)?.let { k -> if (values[k].isNullOrBlank()) s.prefs.get(Profiles.ACTIVE)?.takeIf { it.isNotBlank() }?.let { values[k] = it } }
         }
         loaded = true
     }
@@ -735,6 +785,8 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
                 notes = common["notes"]?.takeIf { it.isNotBlank() }, tags = common["tags"] ?: "", refCode = common["refCode"],
             ),
         )
+        // The on-phone model learns from the label kept for this document's or certificate's scans.
+        if (typeId == "document_location" || typeId == "certificate") runCatching { com.zeusvault.core.smart.SmartFiling.learnFrom(s, newId) }
         haptics(Haptic.SUCCESS)
         app.refreshAllAsync()
         return newId
@@ -773,7 +825,8 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     extra.forEach { f -> FieldEditor(f, values, secretValues, storedSecrets, people, all, ::errorFor, storeFullCard = false) }
                     PersonPicker("Belongs to", common["belongsTo"], people) { common["belongsTo"] = it ?: "" }
-                    ClayField("Document location", common["docLocation"] ?: "", { common["docLocation"] = it }, hint = "Steel cupboard, file 2")
+                    // Where a paper original is kept: only shown on records that already have it.
+                    if (!common["docLocation"].isNullOrBlank()) ClayField("Where the paper original is kept", common["docLocation"] ?: "", { common["docLocation"] = it })
                     com.zeusvault.ui.components.DateField("Last checked", common["lastChecked"] ?: "", { common["lastChecked"] = it }, error = Fmt.dateError(common["lastChecked"]).takeIf { showErrors })
                     com.zeusvault.ui.components.DateField("Next review", common["nextReview"] ?: "", { common["nextReview"] = it }, error = Fmt.dateError(common["nextReview"]).takeIf { showErrors })
                     ClayField("Notes", common["notes"] ?: "", { common["notes"] = it }, singleLine = false)
@@ -882,6 +935,7 @@ private fun FieldEditor(
                 if (sugg.isNotEmpty()) FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { sugg.forEach { b -> Pill(b.name, onClick = { values[f.key] = b.name }) } }
             }
         }
+        f.type == FieldType.DAY_OF_MONTH -> com.zeusvault.ui.components.DayField(label, v, { values[f.key] = it }, error = errorFor(f), testTag = "field_${f.key}")
         f.type == FieldType.DATE -> com.zeusvault.ui.components.DateField(label, v, { values[f.key] = it }, error = errorFor(f), testTag = "field_${f.key}", pickerTitle = f.label)
         f.type == FieldType.REPAYMENTS -> {
             val reps = Repayments.parse(v)
@@ -947,7 +1001,7 @@ fun SearchScreen() {
     val people = remember(records) { s.records.peopleOf(records) }
     LaunchedEffect(q) {
         delay(150)
-        results = if (q.isBlank()) emptyList() else s.records.search(q)
+        results = if (q.isBlank()) emptyList() else s.records.search(q, SearchPicks.forQuery(s.prefs.get(com.zeusvault.core.smart.Smart.SEARCH_STORE), q))
     }
     val byId = remember(records) { records.associateBy { it.id } }
     val withDue = remember(dues) { dues.filter { it.source == "record" }.map { it.sourceId }.toSet() }
@@ -999,8 +1053,18 @@ fun SearchScreen() {
                     hits.forEach { h ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(18.dp)).clickable {
-                                scope.launch(Dispatchers.Main) { s.prefs.put("recent_searches", (listOf(q) + recent.filter { it != q }).take(6).joinToString("\n")) }
-                                nav.navigate(if (h.kind == "expense") "expense/${idOf(h)}" else "record/${idOf(h)}")
+                                scope.launch(Dispatchers.Main) {
+                                    s.prefs.put("recent_searches", (listOf(q) + recent.filter { it != q }).take(6).joinToString("\n"))
+                                    // Remember what was opened for this search, so it comes first next time.
+                                    s.prefs.put(com.zeusvault.core.smart.Smart.SEARCH_STORE, SearchPicks.add(s.prefs.get(com.zeusvault.core.smart.Smart.SEARCH_STORE), q, h.ref))
+                                    when {
+                                        h.kind == "expense" -> nav.navigate("expense/${idOf(h)}")
+                                        h.kind == "attachment" -> s.db.attachments().group(h.ref.removePrefix("a:")).firstOrNull()?.let { a ->
+                                            nav.navigate(a.recordId?.let { "record/$it" } ?: "viewer/${a.id}")
+                                        }
+                                        else -> nav.navigate("record/${idOf(h)}")
+                                    }
+                                }
                             }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1020,6 +1084,25 @@ fun SearchScreen() {
 
 
 /** The Vault grid order, kept per vault; unknown or missing sections fall back to the booklet order. */
+/** Which results were opened for which search words: word → (ref → count), kept small. */
+object SearchPicks {
+    private fun words(q: String) = q.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+
+    fun forQuery(json: String?, q: String): Map<String, Int> {
+        val o = runCatching { org.json.JSONObject(json ?: "{}") }.getOrDefault(org.json.JSONObject())
+        val out = mutableMapOf<String, Int>()
+        words(q).forEach { w -> o.optJSONObject(w)?.let { refs -> refs.keys().forEach { r -> out[r] = (out[r] ?: 0) + refs.optInt(r) } } }
+        return out
+    }
+
+    fun add(json: String?, q: String, ref: String): String {
+        val o = runCatching { org.json.JSONObject(json ?: "{}") }.getOrDefault(org.json.JSONObject())
+        words(q).forEach { w -> val refs = o.optJSONObject(w) ?: org.json.JSONObject().also { o.put(w, it) }; refs.put(ref, refs.optInt(ref) + 1) }
+        while (o.length() > 300) o.remove(o.keys().next())
+        return o.toString()
+    }
+}
+
 object VaultOrder {
     fun apply(pref: String?, default: List<Category>): List<Category> {
         val saved = pref?.split(',')?.mapNotNull { n -> default.firstOrNull { it.name == n } } ?: emptyList()

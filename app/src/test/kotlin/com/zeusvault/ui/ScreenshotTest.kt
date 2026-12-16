@@ -62,12 +62,13 @@ class ScreenshotTest {
         var palette by mutableStateOf("violet")
         var fontScale by mutableStateOf(1f)
         var lite by mutableStateOf(false)
+        var style by mutableStateOf(com.zeusvault.ui.theme.SurfaceStyle.CLAY)
         val auth = FreshAuth(rule.activity, app)
         rule.setContent {
             val host = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             val d = androidx.compose.ui.platform.LocalDensity.current
-            ZeusTheme(AppearanceSettings(mode = mode, palette = palette, lite = lite)) {
+            ZeusTheme(AppearanceSettings(mode = mode, palette = palette, lite = lite, style = style)) {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale), LocalApp provides app, LocalAuth provides auth, LocalSnacks provides remember { Snacks(host, scope) }, LocalSession provides session) {
                     androidx.compose.foundation.layout.Box {
                         MainNav()
@@ -133,6 +134,21 @@ class ScreenshotTest {
             }
         }
         lite = false
+        // Every card style (Appearance > Style) on the screens with the most surfaces.
+        for (st in com.zeusvault.ui.theme.SurfaceStyle.entries) {
+            style = st
+            for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+                mode = m
+                for ((route, name) in listOf("home" to "01_home", "vault" to "02_vault", "edit/credit_card/0" to "26_add_card", "settings/appearance" to "60_appearance")) {
+                    app.pendingRoute.value = route
+                    rule.waitUntil(5_000) { app.pendingRoute.value == null }
+                    rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+                    val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+                    File(out, "style_${st.name.lowercase()}_${name}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+        }
+        style = com.zeusvault.ui.theme.SurfaceStyle.CLAY
         // Large text (Accessibility > Font size at 150%): nothing may clip or overlap.
         palette = "violet"; mode = ThemeMode.LIGHT; fontScale = 1.5f
         for ((route, name) in listOf("home" to "01_home", "expenses" to "03_expenses", "edit/credit_card/0" to "26_add_card", "reminders" to "20_reminders", "me" to "05_me", "import" to "29b_import")) {

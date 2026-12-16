@@ -93,6 +93,12 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments")
     suspend fun all(): List<AttachmentEntity>
 
+    @Query("SELECT * FROM attachments")
+    fun allFlow(): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments WHERE groupId = :groupId ORDER BY pageIndex")
+    suspend fun group(groupId: String): List<AttachmentEntity>
+
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun get(id: Long): AttachmentEntity?
 
@@ -302,4 +308,7 @@ interface SearchDao {
 
     @Query("DELETE FROM search_index")
     suspend fun clear()
+
+    @Query("SELECT * FROM search_index")
+    suspend fun all(): List<SearchEntity>
 }

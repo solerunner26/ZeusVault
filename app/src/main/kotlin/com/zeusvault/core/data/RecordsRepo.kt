@@ -160,9 +160,18 @@ class RecordsRepo(
             add(type.title); add(type.section)
             Brands.match(type.brandKey?.let { fields[it] })?.let { add(it.name); addAll(it.aliases) }
             listOfNotNull(d.notes, d.docLocation, d.tags, d.refCode).forEach(::add)
+            // Words read from this record's scans (card numbers and short digit groups are already removed).
+            if (id > 0) db.attachments().forRecordOnce(id).mapNotNull { it.ocrText }.forEach(::add)
         }.joinToString(" ")
         db.search().remove("r:$id")
         db.search().insert(SearchEntity("r:$id", "record", category, title, body))
+    }
+
+    /** Index one record again, after its scans changed. */
+    suspend fun reindex(id: Long) {
+        val r = get(id) ?: return
+        val people = peopleOf(allOnce())
+        index(r.id, r.type.category.name, r.title, r.fields, RecordDraft(r.id, r.type.id, r.fields, notes = r.notes, docLocation = r.docLocation, tags = r.tags.joinToString(","), refCode = r.refCode), people)
     }
 
     suspend fun reindexAll() {
@@ -221,11 +230,17 @@ class RecordsRepo(
     fun decryptSecret(id: Long, key: String, cipher: ByteArray, fieldPrivate: ByteArray): String =
         String(FieldCrypto.decrypt(fieldPrivate, cipher, "$id:$key".toByteArray()))
 
-    suspend fun search(query: String): List<SearchHit> {
+    /**
+     * Words, prefixes and, when nothing matches exactly, close spellings ("adhar" finds Aadhaar).
+     * [picks] (ref → times opened for searches like this) moves the results people open to the top.
+     */
+    suspend fun search(query: String, picks: Map<String, Int> = emptyMap()): List<SearchHit> {
         val tokens = query.lowercase().split(Regex("[^\\p{L}\\p{N}@.]+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val q = tokens.joinToString(" ") { "${it.replace("\"", "")}*" }
-        return runCatching { db.search().match(q) }.getOrDefault(emptyList()).map { s ->
+        var rows = runCatching { db.search().match(q) }.getOrDefault(emptyList())
+        if (rows.isEmpty()) rows = db.search().all().filter { com.zeusvault.core.smart.Smart.fuzzyMatch(tokens.joinToString(" "), it.title + " " + it.body) }
+        return rows.sortedByDescending { picks[it.ref] ?: 0 }.map { s ->
             val idx = s.body.lowercase().indexOf(tokens.first())
             val snippet = if (idx < 0) "" else s.body.substring(maxOf(0, idx - 20), minOf(s.body.length, idx + 40))
             SearchHit(s.ref, s.kind, s.category, s.title, snippet)

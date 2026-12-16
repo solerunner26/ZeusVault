@@ -44,7 +44,8 @@ import androidx.compose.ui.layout.positionInWindow
  * window blur. Each screen paints its own colour field (so screens still cover each other cleanly when
  * they slide), and clay surfaces turn to glass. Off in Lite mode, or with the Glass style switch.
  */
-fun Modifier.screenBackground(c: ClayColors): Modifier = if (!c.glass) background(c.background) else composed {
+fun Modifier.screenBackground(c: ClayColors): Modifier = if (!c.flat && c.style == SurfaceStyle.AURORA) drawBehind { auroraWash(c) }
+else if (!c.glass) background(c.background) else composed {
     // Drawn in window coordinates, so each glass card can redraw exactly the part behind it.
     val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     var pos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }

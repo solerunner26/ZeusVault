@@ -30,8 +30,10 @@ data class ClayColors(
     val success: Color,
     /** Lite mode: cards are drawn flat (fill and hairline) instead of with soft clay shadows. */
     val flat: Boolean = false,
-    /** Glass style: see-through frosted cards (see Glass.kt). Off unless a screen opts in with GlassScope. */
+    /** Glass style: see-through frosted cards (see Glass.kt). */
     val glass: Boolean = false,
+    /** Which card style draws the surfaces (clay, glass, neumorphism, aurora, minimal). */
+    val style: SurfaceStyle = SurfaceStyle.CLAY,
 )
 
 val LightClay = ClayColors(

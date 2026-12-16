@@ -20,6 +20,17 @@ import java.time.LocalTime
 
 enum class ThemeMode { AUTOMATIC, LIGHT, DARK }
 
+/** The card styles a person can pick in Me › Appearance. Lite mode draws every style flat. */
+enum class SurfaceStyle(val label: String, val blurb: String) {
+    CLAY("Clay", "Soft, puffy cards with warm shadows. The original look."),
+    GLASS("Liquid glass", "See-through frosted cards that bend the colours behind them."),
+    NEUMORPHIC("Neumorphism", "Shapes raised out of the page itself, lit from the top left."),
+    AURORA("Aurora", "Glowing gradient edges over a soft wash of colour."),
+    MINIMAL("Minimal", "Clean cards with fine outlines and nothing extra."),
+    ;
+    companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } }
+}
+
 data class AppearanceSettings(
     val mode: ThemeMode = ThemeMode.AUTOMATIC,
     val lightFrom: LocalTime = LocalTime.of(6, 30),
@@ -29,9 +40,12 @@ data class AppearanceSettings(
     val palette: String = "violet",
     /** Lite mode: no animation and flat surfaces instead of soft clay shadows, for slower phones. */
     val lite: Boolean = false,
-    /** Glass style: frosted see-through cards over soft colour. Lite mode turns it off. */
-    val glass: Boolean = true,
-)
+    /** Card style; Lite mode draws every style flat. */
+    val style: SurfaceStyle = SurfaceStyle.CLAY,
+) {
+    /** Kept for older backups and settings, which stored only "glass on or off". */
+    val glass: Boolean get() = style == SurfaceStyle.GLASS
+}
 
 /** Light by day, dark at night: pure function so it is unit-testable. */
 fun isDarkAt(now: LocalTime, s: AppearanceSettings, systemDark: Boolean): Boolean = when (s.mode) {
@@ -82,7 +96,13 @@ fun ZeusTheme(settings: AppearanceSettings = AppearanceSettings(), content: @Com
     val surface by animateColorAsState(target.surface, fade, label = "surface")
     val text by animateColorAsState(target.text, fade, label = "text")
     val muted by animateColorAsState(target.muted, fade, label = "muted")
-    val colors = target.copy(background = bg, surface = surface, text = text, muted = muted, flat = settings.lite, glass = settings.glass && !settings.lite)
+    val style = if (settings.lite) SurfaceStyle.CLAY else settings.style
+    // Neumorphism carves cards out of the page, so they share the page's colour.
+    val neuSurface by animateColorAsState(if (style == SurfaceStyle.NEUMORPHIC) target.background else target.surface, fade, label = "neu")
+    val colors = target.copy(
+        background = bg, surface = if (style == SurfaceStyle.NEUMORPHIC) neuSurface else surface, text = text, muted = muted,
+        flat = settings.lite, glass = style == SurfaceStyle.GLASS, style = style,
+    )
 
     val scheme = if (dark) darkColorScheme(
         primary = target.violet5, onPrimary = Color.White, background = bg, surface = surface,

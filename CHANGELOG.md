@@ -2,6 +2,31 @@
 
 Newest first. Versions match `versionName` in `app/build.gradle.kts` and the GitHub release tags.
 
+## 1.4.0 (17 Dec 2026)
+- Documents are a digital vault: scan with the camera (front and back for Aadhaar, PAN, licences, voter
+  ID, RC) or pick photos or a PDF. The app reads each scan on the phone and fills what it is, whose it
+  is, its number and expiry. Where the paper original is kept is now optional, under More details.
+- Share a document as one image or one PDF (both sides together), with Aadhaar and other ID numbers
+  covered except the last 4 digits. Rename or delete scans in the viewer.
+- Education: a new section for certificates and achievements, from school to the last degree,
+  sports and prizes, listed by year. Scanning one reads its year, stage and whose it is.
+- Family profiles: tap your photo on Home to switch whose things you see, or swipe down on it to go
+  to the next person. Each person has a profile page with their documents, education and records.
+  New records belong to the open profile.
+- On-phone smart helper: a small model inside the app (no internet) that recognises documents and
+  certificates, learns from every correction, finds close spellings in search ("adhar" finds
+  Aadhaar) and puts the results you open first. Words read from scans are searchable.
+- Styles: Neumorphism, Aurora and Minimal join Clay and Liquid glass in Me › Appearance › Style,
+  each with a preview. Clay is the default; a phone that had Glass on keeps it.
+- Reports: new design (title band, section bands, striped rows, page footers) and an optional stamp
+  with your name and mobile. Reports with personal details ask whether to mask numbers first;
+  masked reports also cover ID numbers on included scans.
+- Investments: shares (stock holdings) with symbol, quantity, buy price, value and demat account.
+- Fixes: the Home tab sometimes showed another screen instead of Home; card expiry typed as 0932
+  became 09/23; card statement and due days could not be saved (now a tap-to-pick day).
+- Updates download over 4 parallel connections, much faster on slow networks.
+- The text reader loads in the background when the app starts; a scan started earlier waits for it.
+
 ## 1.3.0 (16 Dec 2026)
 - Glass style, on by default: frosted, see-through cards over a colourful background, with edges that
   bend what is behind them like thick glass (Android 13 and later; frost only on Android 12) and a

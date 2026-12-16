@@ -36,6 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -136,7 +141,7 @@ fun MeScreen() {
             }
         }
         item { SectionHeader("Family", family.size, "Add") { nav.navigate("edit/family_member/0") } }
-        if (family.isNotEmpty()) item { ClayCard(Modifier.fillMaxWidth()) { family.forEach { r -> RecordRow(r.title, r.subtitle, icon = ZIcons.Person, onClick = { nav.navigate("record/${r.id}") }) } } }
+        if (family.isNotEmpty()) item { ClayCard(Modifier.fillMaxWidth()) { family.forEach { r -> RecordRow(r.title, r.subtitle, icon = ZIcons.Person, onClick = { nav.navigate("profile/${r.id}") }) } } }
         item { SectionHeader("Trusted people", trusted.size, "Add") { nav.navigate("edit/trusted_person/0") } }
         if (trusted.isNotEmpty()) item { ClayCard(Modifier.fillMaxWidth()) { trusted.forEach { r -> RecordRow(People.display(r["person"] ?: "", people), r["role"], icon = ZIcons.Shield, onClick = { nav.navigate("record/${r.id}") }) } } }
         item {
@@ -245,8 +250,16 @@ fun AppearanceScreen() {
             }
         }
         item {
-            ClayCard(Modifier.fillMaxWidth().testTag("glass_card")) {
-                SwitchRow("Glass style", if (a.lite) "Off while Lite mode is on." else "See-through frosted cards over soft colour. Turn off for the classic clay look.", a.glass) { v -> set { it.copy(glass = v) } }
+            ClayCard(Modifier.fillMaxWidth().testTag("style_card")) {
+                Text("Style", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(if (a.lite) "Lite mode is on, so cards are flat. Turn it off to see these styles." else "How cards, buttons and boxes look across the app.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(10.dp))
+                com.zeusvault.ui.theme.SurfaceStyle.entries.chunked(2).forEach { pair ->
+                    Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { st -> StylePreview(st, a.style == st, a.palette, Modifier.weight(1f)) { set { it.copy(style = st) } } }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
         item {
@@ -617,6 +630,8 @@ fun ReportsScreen() {
     var hide by remember { mutableStateOf(true) }
     var scans by remember { mutableStateOf(false) }
     var passwords by remember { mutableStateOf(false) }
+    var stamp by remember { mutableStateOf(true) }
+    var askMask by remember { mutableStateOf(false) }
     var pw by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var made by remember { mutableStateOf<String?>(null) }
@@ -648,14 +663,33 @@ fun ReportsScreen() {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 SwitchRow("Hide full numbers", "Show only the last 4 digits", hide) { hide = it }
-                SwitchRow("Add document scans", "Pictures attached to records", scans) { scans = it }
+                SwitchRow("Add document scans", if (hide) "Pictures attached to records, with Aadhaar and ID numbers covered" else "Pictures attached to records", scans) { scans = it }
+                SwitchRow("Stamp with your name and mobile", "On every page, so whoever gets it knows it came from you", stamp) { stamp = it }
                 if (kind == ReportKind.WHOLE || kind == ReportKind.SECTION || kind == ReportKind.CHOSEN) SwitchRow("Include passwords", "Off by default. Only in a password-locked PDF.", passwords) { passwords = it }
             }
         }
         if (busy) item { com.zeusvault.ui.components.ProgressCard("Making your locked PDF", 0, 0, "Encrypting on this phone with AES-256") }
         made?.let { item { SuccessState("PDF ready", it) } }
-        item { ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, icon = ZIcons.Pdf) { pw = "" } }
+        item {
+            ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, icon = ZIcons.Pdf) {
+                // Reports with people's details ask about masking every time, before anything is made.
+                if (kind == ReportKind.EXPENSES || kind == ReportKind.WISHLIST) pw = "" else askMask = true
+            }
+        }
     }
+    if (askMask) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askMask = false },
+        containerColor = c.surface,
+        title = { Text("Mask personal details?", color = c.text) },
+        text = {
+            Text(
+                "This report can hold Aadhaar, PAN, account, card and policy numbers. Masked, they show only the last 4 digits, and ID numbers on scans are covered. Choose masked if you will send it to anyone.",
+                style = MaterialTheme.typography.bodyMedium, color = c.muted,
+            )
+        },
+        confirmButton = { ClayButton("Mask them") { hide = true; askMask = false; pw = "" } },
+        dismissButton = { ClayButton("Show in full", secondary = true) { hide = false; askMask = false; pw = "" } },
+    )
     pw?.let { v ->
         PdfPasswordDialog(v, { pw = it }, { pw = null }) { password ->
             pw = null
@@ -677,9 +711,15 @@ fun ReportsScreen() {
                         val revealed = if (priv != null) pick.associate { r ->
                             r.id to r.type.secretKeys.mapNotNull { k -> s.records.secretCipher(r.id, k)?.let { cph -> runCatching { k to s.records.decryptSecret(r.id, k, cph, priv) }.getOrNull() } }.toMap()
                         } else emptyMap()
-                        val images = if (scans) pick.associate { r -> r.id to s.db.attachments().forRecordOnce(r.id).filter { it.mime.startsWith("image") && it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.map { s.files.read(it.fileName) } } else emptyMap()
+                        val images = if (scans) pick.associate { r ->
+                            r.id to s.db.attachments().forRecordOnce(r.id).filter { it.mime.startsWith("image") && it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.map { a ->
+                                val bytes = s.files.read(a.fileName)
+                                if (!hide) bytes else android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    ?.let { b -> com.zeusvault.scan.ShareDoc.jpeg(com.zeusvault.scan.ShareDoc.mask(b).first) } ?: bytes
+                            }
+                        } else emptyMap()
                         val doc = when (kind) {
-                            ReportKind.WHOLE -> ReportBuilder.vault(pick, Category.booklet + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT), people, opts, revealed, images)
+                            ReportKind.WHOLE -> ReportBuilder.vault(pick, Category.booklet + listOf(Category.EDUCATION, Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT), people, opts, revealed, images)
                             ReportKind.SECTION -> ReportBuilder.vault(pick, listOf(section), people, opts, revealed, images, section.title)
                             ReportKind.CHOSEN -> ReportBuilder.vault(pick, Category.entries, people, opts, revealed, images, "Chosen records")
                             ReportKind.EXPENSES -> ReportBuilder.expenses(s.db.expenses().allOnce(), Fmt.date(from) ?: LocalDate.now().minusMonths(1), Fmt.date(to) ?: LocalDate.now(),
@@ -687,14 +727,54 @@ fun ReportsScreen() {
                             ReportKind.WISHLIST -> ReportBuilder.wishlist(s.db.lists().wishes().first())
                             ReportKind.EMERGENCY -> ReportBuilder.emergencyDoc(ReportBuilder.emergencySheet(all, people))
                         }
+                        val me = all.firstOrNull { it.type.id == "my_profile" }
+                        val stamped = if (stamp && me != null) doc.copy(stamp = com.zeusvault.core.reports.Stamp(People.nameOf(me), me["mobile1"]?.let { m -> "+91 $m" }, LocalDate.now())) else doc
                         made = "${doc.title} · about ${doc.pageEstimate} pages · made on this phone"
-                        PdfWriter.write(context, doc, password)
+                        PdfWriter.write(context, stamped, password, masked = hide)
                     }
                     priv?.let { Crypto.wipe(it) }
                     busy = false
                     sharePdf(context, app, bytes, kind.label)
                 }
             }
+        }
+    }
+}
+
+/** A small page and card drawn in [style], with its name and what it looks like. */
+@Composable
+private fun StylePreview(style: com.zeusvault.ui.theme.SurfaceStyle, selected: Boolean, palette: String, modifier: Modifier, onPick: () -> Unit) {
+    val c = Clay.colors
+    val pal = com.zeusvault.ui.theme.Palettes.byId(palette).let { if (c.isDark) it.dark else it.light }
+    val pc = pal.copy(
+        surface = if (style == com.zeusvault.ui.theme.SurfaceStyle.NEUMORPHIC) pal.background else pal.surface,
+        glass = style == com.zeusvault.ui.theme.SurfaceStyle.GLASS, style = style,
+    )
+    androidx.compose.foundation.layout.Column(
+        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .then(if (selected) Modifier.border(2.dp, c.violet5, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) else Modifier)
+            .clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = "Use ${style.label}") { onPick() }
+            .semantics { this.selected = selected }
+            .testTag("style_${style.name}"),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().height(96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .drawBehind {
+                    when (style) {
+                        com.zeusvault.ui.theme.SurfaceStyle.AURORA -> with(com.zeusvault.ui.theme.StylesPreview) { aurora(pc) }
+                        com.zeusvault.ui.theme.SurfaceStyle.GLASS -> with(com.zeusvault.ui.theme.StylesPreview) { scene(pc) }
+                        else -> drawRect(pc.background)
+                    }
+                }
+                .padding(16.dp),
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(52.dp).clay(pc, 16.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.padding(12.dp).size(28.dp).clay(pc, 10.dp, pc.violet5, androidx.compose.ui.graphics.Brush.linearGradient(listOf(pc.violet3, pc.violet5)), elevation = 0.5f))
+            }
+        }
+        androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(style.label, style = MaterialTheme.typography.titleSmall, color = if (selected) c.violet5 else c.text)
+            Text(style.blurb, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 3)
         }
     }
 }

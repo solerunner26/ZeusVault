@@ -23,6 +23,18 @@ import com.zeusvault.ui.theme.glassBackdropSource
 import com.zeusvault.ui.components.Tabs
 import com.zeusvault.ui.screens.*
 
+/**
+ * Switch tabs. Home always goes back to Home itself: navigating to the start screen with restoreState
+ * could bring back the screens saved when leaving it (Home → Expenses → Vault → Home showed Expenses).
+ */
+fun androidx.navigation.NavController.selectTab(r: String) {
+    if (r == "home") {
+        if (!popBackStack("home", inclusive = false)) navigate("home") { launchSingleTop = true }
+        return
+    }
+    navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
+}
+
 @Composable
 fun MainNav() {
     val nav = rememberNavController()
@@ -100,6 +112,8 @@ fun MainNav() {
                 composable("update") { com.zeusvault.ui.screens.UpdateScreen() }
                 composable("permissions") { com.zeusvault.ui.screens.PermissionsScreen(com.zeusvault.ui.LocalApp.current) { nav.popBackStack() } }
                 composable("mediclaim") { com.zeusvault.ui.screens.MediclaimScreen() }
+                composable("profile/{id}", listOf(navArgument("id") { type = NavType.LongType })) { ProfileScreen(it.arguments!!.getLong("id")) }
+                composable("education/{id}", listOf(navArgument("id") { type = NavType.LongType })) { PersonEducationScreen(it.arguments!!.getLong("id")) }
                 composable("intro") { com.zeusvault.ui.screens.SplashShowcase(firstRun = true) { nav.popBackStack() } }
 
                 composable("category/{cat}") { CategoryScreen(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
@@ -159,9 +173,7 @@ fun MainNav() {
             }
             }
             if (route in Tabs.map { it.route }) {
-                BottomNav(route, badges = badges, onSelect = { r ->
-                    nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
-                }, modifier = Modifier.align(Alignment.BottomCenter))
+                BottomNav(route, badges = badges, onSelect = { r -> nav.selectTab(r) }, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }

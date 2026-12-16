@@ -21,7 +21,8 @@ data class FieldDef(
 
 enum class Category(val code: String, val title: String, val blurb: String) {
     FAMILY("FAM", "Me and family", "You, your family and key people"),
-    DOCUMENTS("DOC", "Documents", "Where each original is kept"),
+    DOCUMENTS("DOC", "Documents", "Scans and files, encrypted, ready to share"),
+    EDUCATION("EDU", "Education", "Certificates and achievements, year by year"),
     DIGITAL("DIG", "Digital", "Online accounts, devices and recovery"),
     INSURANCE("INS", "Insurance", "Life, health, vehicle, property, accident"),
     BANKING("BANK", "Banking", "Accounts, cards, lockers and UPI"),
@@ -137,6 +138,26 @@ object Choices {
     val subscriptionCycle = listOf("Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly")
 }
 
+/** Kinds of documents, and which have a front and a back (scanned as two sides, shared as one). */
+object Documents {
+    val kinds = listOf("Aadhaar", "PAN card", "Passport", "Driving licence", "Voter ID", "Ration card", "Birth certificate", "Marriage certificate", "Domicile certificate", "Caste certificate", "Income certificate", "Property documents", "Vehicle RC", "Insurance policies", "Investment papers", "Personal will", "Spouse's will", "Cheque book", "Pass book", "Cards", "Medical records", "Other certificate", "Other")
+    private val twoSided = setOf("Aadhaar", "PAN card", "Driving licence", "Voter ID", "Vehicle RC", "Cards", "Ration card")
+    fun hasTwoSides(kind: String?) = kind in twoSided
+}
+
+/** Stages of education, in order, for the certificates timeline. */
+object Education {
+    val levels = listOf("Pre-primary", "Primary (class 1 to 5)", "Middle (class 6 to 8)", "Secondary (class 9 and 10)", "Higher secondary (class 11 and 12)", "Diploma", "Graduation", "Post-graduation", "Doctorate", "Professional course", "Online course", "Sports", "Arts and culture", "Competition or olympiad", "Award", "Other")
+
+    /** The year an achievement belongs to: the Year field, else the issue date's year. */
+    fun yearOf(m: Map<String, String>): Int? = m["year"]?.filter { it.isDigit() }?.toIntOrNull()?.takeIf { it in 1900..2100 }
+        ?: m["issued"]?.take(4)?.toIntOrNull()
+
+    /** A year printed on a certificate, read from its scan: the latest plausible year that isn't in the future. */
+    fun yearIn(text: String, now: Int = java.time.LocalDate.now().year): Int? =
+        Regex("\\b(19[5-9][0-9]|20[0-9]{2})\\b").findAll(text).map { it.value.toInt() }.filter { it <= now }.maxOrNull()
+}
+
 fun mask(v: String?, keep: Int = 4): String = if (v.isNullOrBlank()) "" else "•••• " + v.filter { !it.isWhitespace() }.takeLast(keep)
 
 /** All record types. Adding a type is a schema entry, not a new screen. */
@@ -235,18 +256,44 @@ object Registry {
         ),
 
         // 2. Documents
+        // The id stays "document_location" (stored in vaults); the record is now the document itself:
+        // its scans or files live as attachments, and where the paper original is kept is optional.
         RecordType(
-            "document_location", Category.DOCUMENTS, "Document location", "Documents", "DOC",
-            titleKeys = listOf("document"), subtitle = { m -> m["original_location"] ?: "" },
+            "document_location", Category.DOCUMENTS, "Document", "Documents", "DOC",
+            titleKeys = listOf("document", "person"),
+            subtitle = { m -> listOfNotNull(m["doc_no"]?.let { mask(it) }, m["expiry"]?.let { "Valid till ${Fmt.full(it)}" }).joinToString(" · ") },
+            holderKey = "person",
             fields = fields {
-                choice("document", "Document", listOf("Personal will", "Spouse's will", "Insurance policies", "Investment papers", "Property documents", "Birth certificate", "Marriage certificate", "Domicile certificate", "Other certificate", "Passport", "Cheque book", "Pass book", "Cards", "Driving licence", "Aadhaar", "PAN card", "Voter ID", "Other"), r = true)
-                text("original_location", "Original location", r = true); yesNo("copy", "Copy available"); date("reviewed_on", "Reviewed on")
-                date("expiry", "Expiry date", more = true)
+                choice("document", "Document", Documents.kinds, r = true)
+                person("person", "Whose document")
+                text("doc_no", "Document number", p = true)
+                date("issued", "Issued on", more = true)
+                date("expiry", "Valid till")
+                text("issued_by", "Issued by", more = true)
+                text("original_location", "Where the paper original is kept (optional)", more = true)
+                yesNo("copy", "Copy available", more = true); date("reviewed_on", "Reviewed on", more = true)
             },
             dues = listOf(DueRule.OnDate("expires", "expiry", leadDays = 60)),
-            suggestions = listOf("Personal will", "Spouse's will", "Insurance policies", "Investment papers", "Property documents", "Birth certificate", "Marriage certificate", "Domicile certificate", "Other certificate", "Passport", "Cheque book", "Pass book", "Cards"),
+            suggestions = listOf("Aadhaar", "PAN card", "Passport", "Driving licence", "Voter ID", "Birth certificate", "Marriage certificate", "Property documents", "Insurance policies", "Personal will"),
         ),
 
+        // Education: every certificate and achievement, from school to the last degree, listed by year.
+        RecordType(
+            "certificate", Category.EDUCATION, "Certificate or achievement", "Certificates", "EDU",
+            titleKeys = listOf("title"), holderKey = "person",
+            subtitle = { m -> listOfNotNull(m["year"], m["level"], m["result"]).joinToString(" · ") },
+            fields = fields {
+                person("person", "Whose certificate", r = true)
+                text("title", "Certificate or achievement", r = true, hint = "Class 10 marksheet, Science fair winner…")
+                choice("level", "Stage", Education.levels)
+                number("year", "Year", hint = "2014")
+                text("institution", "School, college or organiser")
+                text("board", "Board or university", more = true)
+                text("result", "Grade, marks or position", hint = "A1, 92%, First prize")
+                text("cert_no", "Certificate or roll number", p = true, more = true)
+                date("issued", "Issued on", more = true)
+            },
+        ),
         // 3. Digital life
         RecordType(
             "online_account", Category.DIGITAL, "Online account", "Online accounts", "DIG",
@@ -502,6 +549,18 @@ object Registry {
                 link("bank", "Linked bank", listOf("bank_account")); text("username", "Username", p = true); secret("password", "Password")
                 brand("broker", "Broker name"); phone("broker_phone", "Broker phone", more = true); person("nominee", "Nominee")
                 long("other", "Other details", more = true); money("current_value", "Current value")
+            },
+        ),
+        RecordType(
+            "stock", Category.INVESTMENTS, "Shares (stock holding)", "Demat, NPS and more", "INV", titleKeys = listOf("company"), holderKey = "holder",
+            asset = AssetClass.SECURITIES, valueKeys = listOf("current_value", "invested"),
+            subtitle = { m -> listOfNotNull(m["symbol"], m["quantity"]?.let { "$it shares" }, m["exchange"]).joinToString(" · ") },
+            fields = fields {
+                text("company", "Company", r = true); text("symbol", "Symbol", hint = "RELIANCE, TCS"); choice("exchange", "Exchange", listOf("NSE", "BSE"))
+                person("holder", "Holder"); link("demat", "Held in demat account", listOf("demat"))
+                number("quantity", "Number of shares"); money("avg_price", "Average buy price")
+                money("invested", "Amount invested"); money("current_value", "Current value"); date("bought", "First bought on", more = true)
+                long("notes_extra", "Other details (bonus, split, dividends)", more = true)
             },
         ),
         RecordType(

@@ -20,6 +20,8 @@ class ZeusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Load the on-phone text reader in the background now, so scans and search never wait on setup.
+        if (android.app.Application.getProcessName() == packageName) com.zeusvault.scan.OcrEngine.warmUp(container.scope)
         Notifier.createChannels(this)
         container.onVaultChanged = { app ->
             ReminderScheduler.schedule(app.context, app.settings.current().reminderMinuteOfDay)

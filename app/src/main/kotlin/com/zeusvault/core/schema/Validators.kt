@@ -59,7 +59,8 @@ object Validators {
             Check.VEHICLE_REG -> if (VEHICLE_RE.matches(v)) null else "Registration looks like GJ01AB1234"
             Check.URL -> if (URL_RE.matches(raw.trim())) null else "Enter a web address like example.com"
             Check.MONTH_YEAR -> if (MONTH_YEAR_RE.matches(v)) null else "Use MM/YY, like 08/29"
-            Check.DAY_OF_MONTH -> v.toIntOrNull()?.let { if (it in 1..31) null else "Pick a day from 1 to 31" } ?: "Pick a day from 1 to 31"
+            // (Before 1.4 a valid day also fell through to the error, so no day could be saved.)
+            Check.DAY_OF_MONTH -> if (v.filter { it.isDigit() }.toIntOrNull()?.let { it in 1..31 } == true) null else "Pick a day from 1 to 31"
             Check.DIGITS -> if (v.isNotEmpty()) null else "Digits only"
         }
     }

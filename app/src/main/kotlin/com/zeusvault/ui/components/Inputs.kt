@@ -25,6 +25,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,9 +89,13 @@ fun ClayField(
             prefix?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = c.muted); Spacer(Modifier.width(6.dp)) }
             Box(Modifier.weight(1f)) {
                 if (value.isEmpty() && hint != null) Text(hint, style = MaterialTheme.typography.bodyLarge, color = c.faint)
+                // Keep our own cursor: when the screen reshapes what was typed (MM/YY adds a slash), the
+                // cursor goes to the end, so the next digit lands after the slash, not before it.
+                var tfv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+                if (tfv.text != value) tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
                 BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
+                    value = tfv,
+                    onValueChange = { n -> tfv = n; if (n.text != value) onChange(n.text) },
                     singleLine = singleLine,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.violet5),
@@ -286,4 +292,58 @@ fun DateField(
             dismissButton = { androidx.compose.material3.TextButton(onClick = { picking = false }) { Text("Cancel") } },
         ) { androidx.compose.material3.DatePicker(state) }
     }
+}
+
+/**
+ * A day of the month (card statement day, bill due day, SIP date): tap, then tap a day from 1 to 31.
+ * Nothing to type, so nothing can be rejected. [value] is the day as digits ("5"), or "".
+ */
+@Composable
+fun DayField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, error: String? = null, testTag: String? = null) {
+    val c = Clay.colors
+    var picking by remember { mutableStateOf(false) }
+    val day = value.filter { it.isDigit() }.toIntOrNull()?.takeIf { it in 1..31 }
+    Column(modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .clayInset(c, 16.dp, if (c.isDark) c.violet1 else c.surface)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(role = Role.Button, onClickLabel = "Pick $label") { picking = true }
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .semantics { contentDescription = label }
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                day?.let { "${com.zeusvault.core.schema.Fmt.ordinal(it)} of every month" } ?: "Tap to pick a day",
+                style = MaterialTheme.typography.bodyLarge, color = if (day != null) c.text else c.faint, modifier = Modifier.weight(1f),
+            )
+            if (day != null) Text("Clear", style = MaterialTheme.typography.labelLarge, color = c.peachInk, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onChange("") }.padding(4.dp))
+        }
+        if (error != null && day == null && value.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = c.peachInk, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    }
+    if (picking) AlertDialog(
+        onDismissRequest = { picking = false },
+        containerColor = c.surface,
+        title = { Text(label, style = MaterialTheme.typography.titleLarge, color = c.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..31).chunked(7).forEach { week ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        week.forEach { d ->
+                            val on = d == day
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(if (on) c.violet5 else c.violet1)
+                                    .clickable(onClickLabel = "Day $d") { onChange(d.toString()); picking = false }
+                                    .testTag("day_$d"),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("$d", style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else c.text) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { picking = false }) { Text("Close", color = c.violet5) } },
+    )
 }

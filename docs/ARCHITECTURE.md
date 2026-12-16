@@ -130,6 +130,8 @@ Routes coming from notifications and widgets go through `app.pendingRoute`.
   scene behind each screen; `Modifier.clay()` turns into liquid glass (each card redraws the scene
   behind it, frosted and bent at the edges by a RuntimeShader); the tab bar blurs the live screen
   through `liveBlurBehind`. `ClayColors.glass` switches it, from `AppearanceSettings.glass`.
+- `ui/theme/Styles.kt`: the other card styles (`SurfaceStyle`: Neumorphism, Aurora, Minimal), picked in
+  Appearance and stored as `AppearanceSettings.style`; `ClayColors.style` routes `clay()`/`clayInset()`.
 - `ui/theme/ClayModifier.kt`: `Modifier.clay()` (soft shadowed surface; flat in Lite mode),
   `clayInset()` (input boxes, tracks), `clayPress()` (press bounce + haptic).
 - `ui/components/Clay.kt`: `ClayCard`, `ClayButton`, `Pill`, `ChipRow`, `RecordRow`, `SectionHeader`,
@@ -159,6 +161,10 @@ dates, `dateInput`/`dateShown` for typing, `expiryInput` for MM/YY, `amountInput
 | Mediclaim | `core/schema/Mediclaim.kt`, types `health_insurance` and `health_claim` in Schema.kt, `core/importer/MediclaimReader.kt` | `ui/screens/MediclaimScreen.kt` |
 | Add from a file (PDF, image, Word, shared text) | `core/importer/SmartImport.kt` (text extraction + save), `DocumentReader.kt` | `ui/screens/ImportScreen.kt` |
 | Scanner (camera, OCR, CVV cover) | `scan/ScanScreens.kt`, `scan/ImageOps.kt` | same |
+| Document vault (two-sided scans, smart filing, masked sharing) | `core/smart/SmartFiling.kt`, `scan/ShareDoc.kt`, `scan/OcrEngine.kt` | `scan/ScanScreens.kt` (viewer), `VaultScreens.kt` (Documents) |
+| On-phone smart model (classifier that learns from corrections, typo-tolerant search) | `core/smart/Smart.kt` (stored in the vault's `kv` table) | Search, scanner |
+| Education timeline | `core/schema/Schema.kt` (`certificate`, `Education`) | `ui/screens/EducationScreens.kt` |
+| Family profiles and the Home switcher | `ui/screens/ProfileScreens.kt` (`Profiles`, active profile in `kv`) | Home, `profile/{id}` |
 | Passwords and autofill | `core/crypto/Passwords.kt`, `autofill/` | `ui/screens/PasswordScreens.kt` |
 | Reports (locked PDFs) | `core/reports/` | `ui/screens/MeScreens.kt` (Reports) |
 | Backup and restore | `core/backup/` | `ui/screens/MeScreens.kt`, `Gateway.kt` (restore) |
