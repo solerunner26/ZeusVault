@@ -82,6 +82,16 @@ object ZIcons {
     val Trend get() = icon("trend", "M4 17l5-5 4 3 7-8", "M15 7h5v5")
     val Settings get() = icon("settings", circle(12f, 12f, 3f), "M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1")
     val Backup get() = icon("backup", "M12 16V4M7 9l5-5 5 5", "M5 15v4h14v-4")
+    // Expense categories.
+    val Food get() = icon("food", "M4 12h16a8 8 0 0 1-16 0z", "M9 8c0-1.5 1-2 1-3.5M13 8c0-1.5 1-2 1-3.5", "M8 20h8")
+    val Fuel get() = icon("fuel", rect(5f, 4f, 9f, 16f, 2f), "M5 10h9", "M14 8l3 3v6a1.5 1.5 0 0 0 3 0V9l-3-3")
+    val Plane get() = icon("plane", "M3 13l7-1 4-8h2l-2 8 6 1v2l-6 1 2 5h-2l-4-5-7-1z")
+    val Bolt get() = icon("bolt", "M13 3L5 13h6l-1 8 8-10h-6z")
+    val Gift get() = icon("gift", rect(4f, 9f, 16f, 11f, 2f), "M4 13h16M12 9v11", "M12 9c-2-4-6-4-6-1.5S10 9 12 9zM12 9c2-4 6-4 6-1.5S14 9 12 9z")
+    val Film get() = icon("film", rect(4f, 5f, 16f, 14f, 2f), "M8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4")
+    val Book get() = icon("book", "M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z", "M5 19a2 2 0 0 1 2-2h12")
+    val Sparkle get() = icon("sparkle", "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z")
+
     val Filter get() = icon("filter", "M4 6h16M7 12h10M10 18h4")
     val Star get() = icon("star", "M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2 8 13.7l-4-3.9 5.6-.8z")
     val Undo get() = icon("undo", "M9 7L4 12l5 5", "M4 12h10a6 6 0 0 1 0 12")

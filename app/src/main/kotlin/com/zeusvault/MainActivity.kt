@@ -119,6 +119,8 @@ class MainActivity : FragmentActivity() {
                     !setUp -> Onboarding(app) { setUp = true }
                     s == null && forgot -> ForgotPin(app, onBack = { forgot = false }, onDone = { forgot = false })
                     s == null -> LockScreen(app, onUnlocked = {}, onForgot = { forgot = true })
+                    // Once, after setup or after updating: the permissions the app needs to work on its own.
+                    !settings.permissionsAsked && s.slot == com.zeusvault.core.crypto.Slot.MAIN -> com.zeusvault.ui.screens.PermissionsScreen(app) {}
                     else -> CompositionLocalProvider(LocalSession provides s) { MainNav() }
                 }
             }

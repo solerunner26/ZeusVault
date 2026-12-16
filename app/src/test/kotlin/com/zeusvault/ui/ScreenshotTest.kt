@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.zeusvault.core.crypto.Crypto
 import com.zeusvault.core.crypto.FieldCrypto
@@ -83,6 +85,12 @@ class ScreenshotTest {
                 rule.waitForIdle()
                 val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
                 File(out, "${name}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                if (name == "03_expenses" || name == "38_mediclaim") for (k in 1..2) {
+                    runCatching { rule.onNodeWithTag("screen_list").performScrollToIndex(k * 4) }
+                    rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+                    val more = rule.onRoot().captureToImage().asAndroidBitmap()
+                    File(out, "${name}${"bc"[k - 1]}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { more.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
             }
         }
         // Every colour theme, on the screens that show the most colour.

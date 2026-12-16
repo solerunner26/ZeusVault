@@ -31,7 +31,7 @@ class PersistenceTest {
     @Test fun seed(): Unit = runBlocking {
         assumeTrue(step() == "seed")
         app.wipeEverything()
-        app.settings.update { it.copy(showcaseSeen = true) }
+        app.settings.update { it.copy(showcaseSeen = true, permissionsAsked = true) }
         app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", null)
         val s = app.session.value!!
         val id = s.records.save(RecordDraft(typeId = "login", fields = mapOf("name" to "Example Bank", "username" to "ravi01"), secrets = mapOf("password" to "t7#Kq2v!")))

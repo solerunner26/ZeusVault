@@ -34,7 +34,7 @@ class BackupRestoreTest {
     @After fun clean() = runBlocking { app.wipeEverything() }
 
     @Test fun everythingComesBackAfterAWipe() = runBlocking {
-        app.settings.update { it.copy(showcaseSeen = true, autoLockSeconds = 300) }
+        app.settings.update { it.copy(showcaseSeen = true, permissionsAsked = true, autoLockSeconds = 300) }
         val photo = ByteArray(4096) { (it % 251).toByte() }
         val (words, _) = app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", photo)
         val s = app.session.value!!

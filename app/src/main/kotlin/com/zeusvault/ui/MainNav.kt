@@ -94,6 +94,7 @@ fun MainNav() {
                 composable("expenses") { ExpensesScreen() }
                 composable("search") { SearchScreen() }
                 composable("me") { MeScreen() }
+                composable("permissions") { com.zeusvault.ui.screens.PermissionsScreen(com.zeusvault.ui.LocalApp.current) { nav.popBackStack() } }
                 composable("mediclaim") { com.zeusvault.ui.screens.MediclaimScreen() }
                 composable("intro") { com.zeusvault.ui.screens.SplashShowcase(firstRun = true) { nav.popBackStack() } }
 

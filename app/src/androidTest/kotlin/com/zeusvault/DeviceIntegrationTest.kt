@@ -56,7 +56,7 @@ class DeviceIntegrationTest {
     @After fun clean() = runBlocking { app.wipeEverything() }
 
     private fun ready() = runBlocking {
-        app.settings.update { it.copy(showcaseSeen = true, autoLockSeconds = 300) }
+        app.settings.update { it.copy(showcaseSeen = true, permissionsAsked = true, autoLockSeconds = 300) }
         app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", null)
     }
 

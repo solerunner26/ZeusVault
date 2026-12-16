@@ -102,6 +102,8 @@ fun ExpensesScreen() {
     var source by remember { mutableStateOf("All") }
     var category by remember { mutableStateOf("All") }
     var reviewOnly by remember { mutableStateOf(false) }
+    var day by remember(ym) { mutableStateOf<Int?>(null) }
+    var payee by remember(ym) { mutableStateOf<String?>(null) }
     val list = month
     Box(Modifier.fillMaxSize()) {
         // Pull down: read the last 3 days of bank SMS again, in case the phone missed one while asleep.
@@ -116,17 +118,12 @@ fun ExpensesScreen() {
         }) {
             item { com.zeusvault.ui.components.MonthSwitcher(Fmt.monthYear(ym), { ym = ym.minusMonths(1) }, if (ym < YearMonth.now()) ({ ym = ym.plusMonths(1) }) else null) }
             if (list == null) { item { SkeletonRows() }; return@Screen }
-            val (spent, received) = s.expenses.totals(list)
-            val (prevSpent, _) = s.expenses.totals(prev)
+            val (_, received) = s.expenses.totals(list)
             val review = list.count { it.needsReview }
-            item {
-                ClayCard(Modifier.fillMaxWidth().testTag("spent_card"), tone = Tone.HERO, onClick = { nav.navigate("budgets") }) {
-                    Text("Spent this month", style = MaterialTheme.typography.titleSmall, color = c.onHero.copy(alpha = 0.9f))
-                    com.zeusvault.ui.components.AnimatedMoney(spent, { Fmt.money(it).substringBefore('.') }, c.onHero, 32)
-                    val diff = prevSpent - spent
-                    if (prevSpent.signum() > 0) Text("${Fmt.money(diff.abs()).substringBefore('.')} ${if (diff.signum() >= 0) "less" else "more"} than ${ym.minusMonths(1).month.name.lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.bodyMedium, color = c.onHero.copy(alpha = 0.85f))
-                }
-            }
+            val story = com.zeusvault.core.domain.SpendStory.build(ym, list, prev, LocalDate.now())
+            val bySource = s.expenses.bySource(list)
+            val byCat = story.categories
+            item { SpendHero(story, ym == YearMonth.now()) { nav.navigate("budgets") } }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ClayCard(Modifier.weight(1f).height(92.dp)) {
@@ -142,33 +139,12 @@ fun ExpensesScreen() {
                     }
                 }
             }
-            val bySource = s.expenses.bySource(list)
-            if (bySource.isNotEmpty()) item {
-                ClayCard(Modifier.fillMaxWidth()) {
-                    Text("By card and payment app", style = MaterialTheme.typography.titleSmall, color = c.muted)
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                        Donut(bySource.take(6).map { it.total.toFloat() }, description = "Spending by source")
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            val pal = ChartPalette
-                            bySource.take(6).forEachIndexed { i, t -> LegendRow(pal[i % pal.size], t.label, Fmt.money(t.total).substringBefore('.')) }
-                        }
-                    }
-                }
-            }
-            val byCat = Budgets.spendByCategory(list.filter { it.direction == "DEBIT" }).entries.sortedByDescending { it.value }
-            if (byCat.isNotEmpty()) item {
-                ClayCard(Modifier.fillMaxWidth(), onClick = { nav.navigate("budgets") }) {
-                    Text("Top categories", style = MaterialTheme.typography.titleSmall, color = c.muted)
-                    val max = byCat.first().value.toFloat()
-                    val pal = ChartPalette
-                    byCat.take(5).forEachIndexed { i, (cat, v) ->
-                        Column(Modifier.padding(top = 8.dp)) {
-                            Row { Text(cat, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c.text); Text(Fmt.money(v).substringBefore('.'), style = MaterialTheme.typography.bodyMedium.tabular, color = c.text) }
-                            ProgressTrack(v.toFloat() / max, peach = i % 2 == 1)
-                        }
-                    }
-                }
+            if (story.insights.isNotEmpty()) item { SpendInsights(story) }
+            if (story.spent.signum() > 0) {
+                item { SpendCalendar(story, LocalDate.now(), day) { day = it } }
+                item { CategoryTiles(story, category) { picked -> category = if (category == picked) "All" else picked } }
+                item { MethodsBar(story) }
+                if (story.payees.size >= 2) item { TopPayees(story) { picked -> payee = if (payee == picked) null else picked } }
             }
             item {
                 val wallet = s.expenses.cashWallet(all)
@@ -209,10 +185,19 @@ fun ExpensesScreen() {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChipRow(listOf("All") + bySource.map { it.label }, source) { source = it }
-                    ChipRow(listOf("All") + byCat.map { it.key }, category) { category = it }
+                    ChipRow(listOf("All") + byCat.map { it.name }, category) { category = it }
                 }
             }
-            val shown = list.filter { (source == "All" || it.sourceLabel() == source) && (category == "All" || it.category == category) && (!reviewOnly || it.needsReview) }
+            val shown = list.filter {
+                (source == "All" || it.sourceLabel() == source) && (category == "All" || it.category == category) && (!reviewOnly || it.needsReview) &&
+                    (day == null || it.timestamp.toLocalDate().dayOfMonth == day) && (payee == null || it.payee.trim() == payee)
+            }
+            if (day != null || payee != null) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    day?.let { d -> Pill("Day $d  ✕", selected = true, onClick = { day = null }) }
+                    payee?.let { p -> Pill("$p  ✕", selected = true, onClick = { payee = null }) }
+                }
+            }
             if (source != "All") item {
                 Text("$source: ${Fmt.money(shown.filter { it.direction == "DEBIT" && !it.isTransfer }.sumOf { it.amountPaise }.fromPaise())} this month", style = MaterialTheme.typography.titleMedium, color = c.violet5)
             }

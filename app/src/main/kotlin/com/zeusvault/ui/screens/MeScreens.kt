@@ -156,6 +156,7 @@ fun MeScreen() {
                 RecordRow("Backup and export", "Encrypted .uvault, CSV", icon = ZIcons.Backup, onClick = { nav.navigate("settings/backup") })
                 RecordRow("Notifications and widgets", "Reminder time, amounts, widgets", icon = ZIcons.Bell, onClick = { nav.navigate("settings/notifications") })
                 RecordRow("SMS and import", "Expenses from bank SMS", icon = ZIcons.Mail, onClick = { nav.navigate("sms") })
+                RecordRow("Permissions", "SMS, notifications, background", icon = ZIcons.Check, onClick = { nav.navigate("permissions") })
                 if (s.slot == Slot.MAIN) RecordRow("Decoy PIN", "A second PIN that opens a separate vault", icon = ZIcons.Key, onClick = { nav.navigate("settings/decoy") })
             }
         }

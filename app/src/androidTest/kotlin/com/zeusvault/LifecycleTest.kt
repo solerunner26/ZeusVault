@@ -45,7 +45,7 @@ class LifecycleTest {
 
     @Before fun ready(): Unit = runBlocking {
         app.wipeEverything()
-        app.settings.update { it.copy(showcaseSeen = true, autoLockSeconds = 300, notifPromptShown = true, batteryPromptShown = true) }
+        app.settings.update { it.copy(showcaseSeen = true, permissionsAsked = true, autoLockSeconds = 300, notifPromptShown = true, batteryPromptShown = true) }
         app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", null)
     }
 

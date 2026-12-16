@@ -73,7 +73,7 @@ class ZeusUiTest {
 
     /** A ready vault without going through onboarding screens (the onboarding test covers those). */
     private fun readyVault() = runBlocking {
-        app.settings.update { it.copy(showcaseSeen = true, autoLockSeconds = 300) }
+        app.settings.update { it.copy(showcaseSeen = true, permissionsAsked = true, autoLockSeconds = 300) }
         app.setUp(mapOf("first_name" to "Ravi", "last_name" to "Shah", "mobile1" to "9825012345"), "2580", null)
     }
 
@@ -150,7 +150,13 @@ class ZeusUiTest {
             if (rule.onAllNodesWithTag("check_$i").fetchSemanticsNodes().isNotEmpty()) rule.onNodeWithTag("check_$i").performScrollTo().performTextInput(words[i - 1])
         }
         rule.onNodeWithTag("confirm_words").performScrollTo().tap()
+        // Right after setup: the permissions screen, once. A test can't answer Android's dialogs, so skip it.
+        rule.waitTag("permissions", 30_000)
+        rule.onNodeWithText("Read bank SMS").assertExists()
+        rule.onNodeWithText("Notifications").assertExists()
+        rule.onNodeWithText("Not now").performScrollTo().tap()
         rule.goHome()
+        assertTrue(runBlocking { app.settings.current().permissionsAsked })
         rule.onNodeWithText("Good", substring = true).assertExists()
         assertTrue(app.keys.isSetUp())
 
