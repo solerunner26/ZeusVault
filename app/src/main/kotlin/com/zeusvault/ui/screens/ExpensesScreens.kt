@@ -263,7 +263,7 @@ fun ExpenseEdit(id: Long, mode: String? = null) {
     var showErrors by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         if (id != 0L) s.expenses.get(id)?.let { e ->
-            existing = e; amount = e.amountPaise.fromPaise().toPlainString(); payee = e.payee; category = e.category; method = e.method
+            existing = e; amount = Fmt.editable(e.amountPaise.fromPaise()); payee = e.payee; category = e.category; method = e.method
             direction = e.direction; date = e.timestamp.toLocalDate().toString(); note = e.note ?: ""; transfer = e.isTransfer; accountId = e.accountRecordId
         }
     }
@@ -409,7 +409,7 @@ fun BudgetsScreen() {
                         if (l.rolloverIn.signum() > 0) Text("Includes ${Fmt.money(l.rolloverIn)} rolled over", style = MaterialTheme.typography.bodySmall, color = c.muted)
                         Pill("Edit ${l.category} budget", onClick = {
                             val b = budgets.first { it.category == l.category }
-                            editing = l.category; limit = b.limitPaise.fromPaise().toPlainString(); a1 = b.alert1.toString(); a2 = b.alert2.toString(); rollover = b.rollover
+                            editing = l.category; limit = Fmt.editable(b.limitPaise.fromPaise()); a1 = b.alert1.toString(); a2 = b.alert2.toString(); rollover = b.rollover
                         })
                     }
                 }
@@ -419,7 +419,7 @@ fun BudgetsScreen() {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExpenseCategories.all.filter { it !in setOf("Income", "Transfers") }.forEach { cat ->
-                    Pill(cat, selected = editing == cat, onClick = { editing = cat; limit = budgets.firstOrNull { it.category == cat }?.limitPaise?.fromPaise()?.toPlainString() ?: ""; rollover = false })
+                    Pill(cat, selected = editing == cat, onClick = { editing = cat; limit = budgets.firstOrNull { it.category == cat }?.limitPaise?.fromPaise()?.let { Fmt.editable(it) } ?: ""; rollover = false })
                 }
             }
         }

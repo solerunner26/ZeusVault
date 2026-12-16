@@ -54,6 +54,17 @@ object Fmt {
     fun money(v: Long): String = money(BigDecimal.valueOf(v))
 
     /** ₹1.42 Cr, ₹44.2 L, ₹46,790. */
+    /** What's typed into an amount field: digits and one dot, at most 2 decimals, commas and spaces dropped. */
+    fun amountInput(raw: String): String {
+        val kept = raw.filter { it.isDigit() || it == '.' }
+        val dot = kept.indexOf('.')
+        if (dot < 0) return kept.take(12)
+        return kept.substring(0, dot).take(12) + "." + kept.substring(dot + 1).replace(".", "").take(2)
+    }
+
+    /** An amount put back into an input field: "1505.00" -> "1505", "18490.50" -> "18490.5". */
+    fun editable(v: BigDecimal): String = v.stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }.toPlainString()
+
     fun compact(v: BigDecimal): String {
         val a = v.abs()
         val sign = if (v.signum() < 0) "-" else ""

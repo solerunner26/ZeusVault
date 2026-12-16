@@ -17,3 +17,6 @@ keystore.properties
 *.p12
 *.pem
 *.pepk
+
+# Logo pack working folders (tools/fetch_logos.py)
+tools/logos_*/

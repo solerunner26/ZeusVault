@@ -183,7 +183,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
     LaunchedEffect(id) {
         if (id != 0L) s.lists.wish(id)?.let { w ->
             item = w; name = w.name; links.clear(); JSONArray(w.linksJson).let { a -> for (i in 0 until a.length()) links += a.getString(i) }
-            seen = w.priceSeenPaise?.fromPaise()?.toPlainString() ?: ""; target = w.targetPaise?.fromPaise()?.toPlainString() ?: ""
+            seen = w.priceSeenPaise?.fromPaise()?.let { com.zeusvault.core.schema.Fmt.editable(it) } ?: ""; target = w.targetPaise?.fromPaise()?.let { com.zeusvault.core.schema.Fmt.editable(it) } ?: ""
             photoId = w.photoAttachmentId
             priority = w.priority; plannedFor = w.plannedFor ?: ""; plannedDate = w.plannedDate ?: ""; remindDays = (w.remindDaysBefore ?: 3).toString(); notes = w.notes ?: ""
         } else if (name.isBlank() && links.isNotEmpty()) Wishlist.nameFromLink(links.first())?.let { name = it }

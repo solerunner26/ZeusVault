@@ -69,10 +69,12 @@ fun ClayField(
     prefix: String? = null,
     imeAction: ImeAction = ImeAction.Next,
     testTag: String? = null,
+    showLabel: Boolean = true,
+    visual: VisualTransformation = VisualTransformation.None,
 ) {
     val c = Clay.colors
     Column(modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        if (showLabel) Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .clayInset(c, 16.dp, if (c.isDark) c.violet1 else c.surface)
@@ -89,7 +91,7 @@ fun ClayField(
                     singleLine = singleLine,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                     cursorBrush = SolidColor(c.violet5),
-                    visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    visualTransformation = if (secret) PasswordVisualTransformation() else visual,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false, imeAction = imeAction),
                     modifier = Modifier.fillMaxWidth().semantics {
                         contentDescription = label

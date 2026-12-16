@@ -101,7 +101,7 @@ class ScreenshotTest {
         }
         // The import review list, from a sample Keep note.
         for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-            mode = m; fontScale = 1f
+            palette = "violet"; mode = m; fontScale = 1f
             app.pendingRoute.value = "home"; rule.waitUntil(5_000) { app.pendingRoute.value == null }; rule.mainClock.advanceTimeBy(1_000)
             app.pendingImportText.value = listOf("HDFC Regalia credit card", "4111 1111 1111 1111", "Valid thru 11/31", "CVV 123", "Name: RAVI SHAH", "", "Netflix", "Email: ravi@gmail.com", "Password: Popcorn#2024", "PAN ABCDE1234F").joinToString(System.lineSeparator())
             app.pendingRoute.value = "import"

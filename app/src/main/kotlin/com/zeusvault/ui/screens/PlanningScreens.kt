@@ -437,12 +437,31 @@ fun CashFlowScreen() {
                     if (i > 0) Divider()
                     Text((if (l.income) "Income · " else "") + l.label, style = MaterialTheme.typography.titleSmall, color = c.text, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                        ClayField("Planned", l.planned?.toPlainString() ?: "", { v -> lines[i] = l.copy(planned = v.toBigDecimalOrNull()) }, Modifier.weight(1f), keyboard = KeyboardType.Decimal, prefix = "₹")
-                        ClayField("Actual", l.actual?.toPlainString() ?: "", { v -> lines[i] = l.copy(actual = v.toBigDecimalOrNull()) }, Modifier.weight(1f), keyboard = KeyboardType.Decimal, prefix = "₹")
+                        AmountBox("Planned", l.planned, { v -> lines[i] = lines[i].copy(planned = v) }, Modifier.weight(1f))
+                        AmountBox("Actual", l.actual, { v -> lines[i] = lines[i].copy(actual = v) }, Modifier.weight(1f))
                     }
                 }
             }
         }
         item { ClayButton("Save", Modifier.fillMaxWidth()) { scope.launch(Dispatchers.Main) { s.planning.putCashFlow(ym, lines.toList()); snacks.show("Saved") } } }
     }
+}
+
+
+/**
+ * An amount field that keeps what you type ("12.", "12.05") as text, and only takes a new value from
+ * outside (e.g. "Fill actuals from expenses") when it's a different number.
+ */
+@Composable
+private fun AmountBox(label: String, value: java.math.BigDecimal?, onChange: (java.math.BigDecimal?) -> Unit, modifier: Modifier = Modifier) {
+    var text by remember { mutableStateOf(value?.let { com.zeusvault.core.schema.Fmt.editable(it) } ?: "") }
+    androidx.compose.runtime.LaunchedEffect(value) {
+        val typed = text.toBigDecimalOrNull()
+        val same = if (value == null) typed == null else typed != null && typed.compareTo(value) == 0
+        if (!same) text = value?.let { com.zeusvault.core.schema.Fmt.editable(it) } ?: ""
+    }
+    ClayField(label, text, { v ->
+        val clean = com.zeusvault.core.schema.Fmt.amountInput(v)
+        text = clean; onChange(clean.toBigDecimalOrNull())
+    }, modifier, keyboard = KeyboardType.Decimal, prefix = "₹")
 }

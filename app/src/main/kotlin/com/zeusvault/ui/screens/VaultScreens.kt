@@ -867,10 +867,13 @@ private fun FieldEditor(
             errorFor(f)?.let { Text(it, color = c.peachInk, style = MaterialTheme.typography.bodySmall) }
         }
         f.type == FieldType.BRAND -> Column {
-            Row(verticalAlignment = Alignment.Bottom) {
-                if (v.isBlank()) IconBlob(ZIcons.Bank, size = 44.dp, iconSize = 20.dp) else BrandTile(v, 44.dp, v)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.height(52.dp), contentAlignment = Alignment.Center) {
+                    if (v.isBlank()) IconBlob(ZIcons.Bank, size = 44.dp, iconSize = 20.dp) else BrandTile(v, 44.dp, v)
+                }
                 Spacer(Modifier.width(10.dp))
-                ClayField(label, v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint, testTag = "field_${f.key}")
+                ClayField(label, v, { values[f.key] = it }, Modifier.weight(1f), error = errorFor(f), hint = f.hint, testTag = "field_${f.key}", showLabel = false)
             }
             if (v.length >= 2 && Brands.match(v)?.name != v) {
                 val sugg = Brands.search(v).take(4)

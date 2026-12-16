@@ -137,4 +137,20 @@ class ValidatorsAndFormatTest {
         assertEquals("11/31", Fmt.expiryInput("11/31", "11/319"))   // no fifth digit
         assertNull(Validators.validate(Check.MONTH_YEAR, Fmt.expiryInput("", "1131")))
     }
+
+    @Test fun amountsGoBackIntoFieldsWithoutTrailingZeros() {
+        assertEquals("1505", Fmt.editable(BigDecimal("1505.00")))
+        assertEquals("18490.5", Fmt.editable(BigDecimal("18490.50")))
+        assertEquals("100000", Fmt.editable(BigDecimal("1E+5")))
+        assertEquals("0", Fmt.editable(BigDecimal("0.00")))
+    }
+
+    @Test fun amountTypingKeepsOneDotAndTwoDecimals() {
+        assertEquals("12.", Fmt.amountInput("12."))
+        assertEquals("12.05", Fmt.amountInput("12.05"))
+        assertEquals("12.05", Fmt.amountInput("12.059"))
+        assertEquals("1.23", Fmt.amountInput("1.2.3"))
+        assertEquals("150000", Fmt.amountInput("1,50,000"))
+        assertEquals("", Fmt.amountInput("abc"))
+    }
 }

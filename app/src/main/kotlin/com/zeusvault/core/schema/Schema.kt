@@ -542,7 +542,7 @@ object Registry {
 
         // 10. Planning and review
         RecordType(
-            "vault_control", Category.PLANNING, "Vault control", "Review", "PLAN", single = true, titleKeys = listOf("booklet_location"), subtitle = { m -> m["next_review"]?.let { "Next review ${Fmt.dayMonth(it)}" } ?: "" },
+            "vault_control", Category.PLANNING, "Vault control", "Vault control and tax", "PLAN", single = true, titleKeys = listOf("booklet_location"), subtitle = { m -> m["next_review"]?.let { "Next review ${Fmt.dayMonth(it)}" } ?: "" },
             fields = fields {
                 text("booklet_location", "Where the paper booklet is kept"); person("custodian", "Record custodian"); date("last_reviewed", "Last reviewed"); date("next_review", "Next review")
                 person("primary_contact", "Primary family contact"); phone("primary_phone", "Primary contact phone"); person("alternate_contact", "Alternate contact"); phone("alternate_phone", "Alternate contact phone")
@@ -551,7 +551,7 @@ object Registry {
             dues = listOf(DueRule.OnDate("vault review", "next_review", leadDays = 14)),
         ),
         RecordType(
-            "trusted_person", Category.PLANNING, "Trusted person", "For your family", "PLAN", titleKeys = listOf("person"), subtitle = { it["role"] ?: "" },
+            "trusted_person", Category.PLANNING, "Trusted person", "Will, people and handover", "PLAN", titleKeys = listOf("person"), subtitle = { it["role"] ?: "" },
             fields = fields {
                 choice("role", "Role", listOf("Vault custodian", "Family coordinator", "Financial records contact", "Estate document contact", "Digital recovery contact", "Dependants contact"), r = true)
                 person("person", "Person", r = true); phone("phone", "Phone"); text("location", "Record or instruction location")
@@ -559,17 +559,17 @@ object Registry {
             suggestions = listOf("Vault custodian", "Family coordinator", "Financial records contact", "Estate document contact", "Digital recovery contact", "Dependants contact"),
         ),
         RecordType(
-            "handover_discussion", Category.PLANNING, "Handover discussion", "For your family", "PLAN", titleKeys = listOf("people"), subtitle = { m -> m["date"]?.let { Fmt.dayMonth(it) } ?: "" },
+            "handover_discussion", Category.PLANNING, "Handover discussion", "Will, people and handover", "PLAN", titleKeys = listOf("people"), subtitle = { m -> m["date"]?.let { Fmt.dayMonth(it) } ?: "" },
             fields = fields { date("date", "Date", r = true); text("people", "People present", r = true); long("records_shown", "Records shown"); long("questions", "Outstanding questions"); date("next_date", "Next discussion date") },
             dues = listOf(DueRule.OnDate("handover discussion", "next_date")),
         ),
         RecordType(
-            "will_succession", Category.PLANNING, "Will and succession", "For your family", "PLAN", single = true, titleKeys = listOf("will_location"),
+            "will_succession", Category.PLANNING, "Will and succession", "Will, people and handover", "PLAN", single = true, titleKeys = listOf("will_location"),
             subtitle = { m -> m["executor"]?.let { "Executor $it" } ?: "" },
             fields = fields { text("will_location", "Will location"); person("executor", "Executor"); long("guardian", "Guardian information"); text("adviser", "Professional adviser") },
         ),
         RecordType(
-            "tax_record", Category.PLANNING, "Tax record", "Review", "PLAN", titleKeys = listOf("year"), subtitle = { it["filing"] ?: "" },
+            "tax_record", Category.PLANNING, "Tax record", "Vault control and tax", "PLAN", titleKeys = listOf("year"), subtitle = { it["filing"] ?: "" },
             fields = fields {
                 choice("year", "Assessment year", (2018..2030).map { "AY $it-${(it + 1) % 100}" }, r = true); text("filing", "Filing or record", r = true)
                 date("completed", "Completed on"); text("stored_at", "Stored at or adviser"); text("adviser", "Tax adviser", more = true)

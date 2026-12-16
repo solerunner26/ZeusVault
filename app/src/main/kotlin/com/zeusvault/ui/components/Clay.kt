@@ -276,7 +276,7 @@ fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier, peach: Boolean
 
 @Composable
 fun Ring(fraction: Float, size: Dp = 46.dp, stroke: Dp = 7.dp, color: Color = Clay.colors.violet5, description: String? = null) {
-    val track = Clay.colors.violet1
+    val track = color.copy(alpha = if (Clay.colors.isDark) 0.28f else 0.18f)
     Canvas(Modifier.size(size).semantics { description?.let { contentDescription = it } }) {
         val s = stroke.toPx()
         drawArc(track, 0f, 360f, false, style = Stroke(s), topLeft = Offset(s / 2, s / 2), size = Size(this.size.width - s, this.size.height - s))

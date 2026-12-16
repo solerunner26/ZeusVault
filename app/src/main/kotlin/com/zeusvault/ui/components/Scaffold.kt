@@ -190,9 +190,10 @@ fun Screen(
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.headlineLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.muted, maxLines = 2) }
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
-            actions()
+            Spacer(Modifier.width(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
         }
         val list = @Composable {
             LazyColumn(
