@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brand logos are looked up by name (brand_<key>), so resource shrinking must keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/brand_*,@drawable/zv_mark,@drawable/zv_logo" />

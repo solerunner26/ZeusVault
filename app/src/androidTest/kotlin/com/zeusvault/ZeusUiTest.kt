@@ -110,12 +110,14 @@ class ZeusUiTest {
 
     @Test fun showcaseOnboardingRecoveryKitAndLock() {
         launch()
-        // The splash showcases every feature on first launch.
+        // First launch: the three-page intro. Swipe to page 2, Next to page 3, Get started.
         rule.waitTag("showcase")
-        rule.onNodeWithText("Your family vault").assertExists()
+        rule.onNodeWithText("Your family's money, papers and passwords").assertExists()
         rule.onNodeWithTag("showcase").performTouchInput { swipeLeft() }
-        rule.waitText("Password manager", 8_000)
-        rule.onNodeWithText("Skip").tap()
+        rule.waitText("Everything, in one vault", 8_000)
+        rule.onNodeWithTag("intro_next").tap()
+        rule.waitText("Money that keeps track of itself", 8_000)
+        rule.onNodeWithText("Get started").tap()
 
         rule.waitTag("get_started")
         rule.onNodeWithTag("get_started").tap()

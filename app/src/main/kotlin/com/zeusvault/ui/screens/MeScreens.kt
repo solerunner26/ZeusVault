@@ -163,7 +163,10 @@ fun MeScreen() {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.zeusvault.ui.components.ZeusLogo(96.dp)
                 val version = remember { runCatching { app.context.packageManager.getPackageInfo(app.context.packageName, 0).versionName }.getOrNull() ?: "" }
-                Text("Version $version · private, on this phone only", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Text("Version $version · private, on this phone", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("See the intro again", onClick = { nav.navigate("intro") })
+                }
             }
         }
     }

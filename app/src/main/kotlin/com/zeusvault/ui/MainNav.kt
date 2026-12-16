@@ -94,6 +94,7 @@ fun MainNav() {
                 composable("expenses") { ExpensesScreen() }
                 composable("search") { SearchScreen() }
                 composable("me") { MeScreen() }
+                composable("intro") { com.zeusvault.ui.screens.SplashShowcase(firstRun = true) { nav.popBackStack() } }
 
                 composable("category/{cat}") { CategoryScreen(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }
                 composable("add/{cat}") { AddPicker(Category.valueOf(it.arguments?.getString("cat") ?: "BANKING")) }

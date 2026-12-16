@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -131,7 +132,24 @@ fun IconBlob(icon: ImageVector, peach: Boolean = false, size: Dp = 48.dp, iconSi
 fun BrandTile(nameOrKey: String?, size: Dp = 40.dp, fallback: String = "") {
     val b = Brands.match(nameOrKey) ?: Brands.byKey(nameOrKey)
     val label = nameOrKey ?: fallback
-    if (b != null) {
+    val context = LocalContext.current
+    val logo = remember(b?.key) { b?.let { com.zeusvault.core.brand.BrandArt.resId(context, it.key) } ?: 0 }
+    if (b != null && logo != 0) {
+        // The brand's own symbol, from the bundled pack. Vector marks sit on white with some room.
+        val vector = remember(logo) { com.zeusvault.core.brand.BrandArt.isVector(context, logo) }
+        Box(
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color.White)
+                .then(if (Clay.colors.isDark) Modifier else Modifier.border(1.dp, Color(0x14000000), RoundedCornerShape(size * 0.28f)))
+                .semantics { contentDescription = "${b.name} logo" },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(logo), null,
+                Modifier.fillMaxSize().padding(if (vector) size * 0.2f else 0.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+        }
+    } else if (b != null) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(size * 0.36f)).background(Color(b.bg)).semantics { contentDescription = "${b.name} logo" },
             contentAlignment = Alignment.Center,
@@ -171,13 +189,20 @@ fun CardFace(bank: String?, network: String?, last4: String?, holder: String?, v
             val cy = chipTl.y + ch / 2
             listOf(10f, 18f, 26f).forEach { r -> drawArc(Color.White.copy(alpha = 0.8f), -40f, 80f, false, Offset(cx - r, cy - r), Size(r * 2, r * 2), style = Stroke(3f, cap = StrokeCap.Round)) }
         }
-        Text(b?.name ?: bank ?: "Card", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopStart))
+        Row(Modifier.align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
+            if (b != null && com.zeusvault.core.brand.BrandArt.resId(LocalContext.current, b.key) != 0) { BrandTile(b.key, 30.dp); Spacer(Modifier.width(8.dp)) }
+            Text(b?.name ?: bank ?: "Card", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
         Text("•••• •••• •••• ${last4 ?: "····"}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge.tabular, modifier = Modifier.align(Alignment.CenterStart).padding(top = 34.dp))
         Column(Modifier.align(Alignment.BottomStart)) {
             Text((holder ?: "YOUR NAME").uppercase(), color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(validTill ?: "MM / YY", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        Text(network?.uppercase() ?: "", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.align(Alignment.BottomEnd))
+        // The network's own mark on a small white plate when the pack has it (Visa, Mastercard, Amex, Diners).
+        val net = Brands.match(network)?.key?.let { k -> listOf(k, k + "_bank").firstOrNull { com.zeusvault.core.brand.BrandArt.resId(LocalContext.current, it) != 0 } }
+        if (net != null) Box(Modifier.align(Alignment.BottomEnd).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.zeusvault.core.brand.BrandArt.resId(LocalContext.current, net)), "${network} logo", Modifier.size(width = 40.dp, height = 22.dp))
+        } else Text(network?.uppercase() ?: "", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.align(Alignment.BottomEnd))
     }
 }
 

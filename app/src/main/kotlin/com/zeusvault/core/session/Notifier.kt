@@ -20,6 +20,9 @@ import com.zeusvault.reminders.ReminderActionReceiver
  * only after unlock unless "Show amounts in notifications" is on. No account or card numbers, ever.
  */
 object Notifier {
+    /** The app's violet, used to tint the small icon and actions. */
+    private const val ACCENT = 0xFF6F5CE8.toInt()
+
     const val CH_DUES = "dues"
     const val CH_BUDGET = "budgets"
     const val CH_INFO = "info"
@@ -62,7 +65,7 @@ object Notifier {
             if (showAmounts && d.amountPaise != null) append(" ${Fmt.money(java.math.BigDecimal.valueOf(d.amountPaise, 2))}.") else append(" Unlock to see the amount.")
         }
         val n = NotificationCompat.Builder(context, CH_DUES).setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.bitmap(context, d.brandKey ?: d.title) ?: com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle(text)
             .setContentText(body)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -77,7 +80,7 @@ object Notifier {
     fun budget(context: Context, category: String, percent: Int, daysLeft: Int) {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, CH_BUDGET).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle("$category is at $percent% of its budget")
             .setContentText("$daysLeft days left this month. A gentle heads-up, nothing is blocked.")
             .setContentIntent(openIntent(context, "budgets", category.hashCode()))
@@ -89,7 +92,7 @@ object Notifier {
     fun markedPaidFromSms(context: Context, title: String) {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle("Marked paid from your bank SMS")
             .setContentText("$title. Open Reminders to undo.")
             .setContentIntent(openIntent(context, "reminders", title.hashCode()))
@@ -101,7 +104,7 @@ object Notifier {
     fun simple(context: Context, title: String, text: String, route: String = "home") {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openIntent(context, route, title.hashCode()))
@@ -114,7 +117,7 @@ object Notifier {
     fun progress(context: Context, id: Int, title: String, done: Int, total: Int, text: String) {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, CH_PROGRESS).setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -129,7 +132,7 @@ object Notifier {
     fun done(context: Context, id: Int, title: String, text: String, route: String) {
         if (!allowed(context)) return
         val n = NotificationCompat.Builder(context, CH_INFO).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setSmallIcon(R.drawable.ic_stat_vault)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openIntent(context, route, id))
