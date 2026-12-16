@@ -70,7 +70,7 @@ fun Modifier.clay(
     fill: Color = colors.surface,
     brush: Brush? = null,
     elevation: Float = 1f,
-): Modifier = this
+): Modifier = if (colors.flat) flatClay(colors, radius, fill, brush) else this
     .drawBehind {
         val r = radius.toPx()
         val path = roundRectPath(r)
@@ -112,8 +112,24 @@ private fun DrawScope.drawInnerShadows(r: Float, colors: ClayColors) {
     }
 }
 
+/** Lite mode's card: the same shape and fill with a hairline edge, and no shadow work at all. */
+private fun Modifier.flatClay(colors: ClayColors, radius: Dp, fill: Color, brush: Brush?): Modifier = this
+    .drawBehind {
+        val path = roundRectPath(radius.toPx())
+        if (brush != null) drawPath(path, brush) else drawPath(path, fill)
+        drawPath(path, colors.shadow.copy(alpha = if (colors.isDark) 0.55f else 0.35f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+    }
+
 /** Pressed-in clay used for progress tracks and the active tab. */
-fun Modifier.clayInset(colors: ClayColors, radius: Dp, fill: Color): Modifier = this
+fun Modifier.clayInset(colors: ClayColors, radius: Dp, fill: Color): Modifier = if (colors.flat) this
+    .clip(RoundedCornerShape(radius))
+    .drawBehind {
+        val path = roundRectPath(radius.toPx())
+        drawPath(path, fill)
+        // Input boxes often sit on a card of the same colour: the edge is what shows where to type.
+        drawPath(path, colors.muted.copy(alpha = if (colors.isDark) 0.45f else 0.35f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+    }
+else this
     .clip(RoundedCornerShape(radius))
     .drawBehind { drawPath(roundRectPath(radius.toPx()), fill) }
     .drawWithContent {
@@ -142,12 +158,7 @@ fun Modifier.clayPress(
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val context = LocalContext.current
-    val reduceMotion = remember {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
-    }
+    val reduceMotion = !LocalMotion.current.animate
     val scale by animateFloatAsState(
         if (pressed && !reduceMotion) 0.96f else 1f,
         spring(dampingRatio = 0.5f, stiffness = 600f),

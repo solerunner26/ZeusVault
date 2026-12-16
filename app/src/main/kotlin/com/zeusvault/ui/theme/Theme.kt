@@ -44,6 +44,17 @@ fun isDarkAt(now: LocalTime, s: AppearanceSettings, systemDark: Boolean): Boolea
 val LocalClay = staticCompositionLocalOf { LightClay }
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
+/**
+ * How much movement the app shows. [animate] is off in Lite mode and when Android's own
+ * "Remove animations" is on (animator duration scale 0); [lite] also flattens the clay surfaces.
+ */
+data class Motion(val animate: Boolean = true, val lite: Boolean = false)
+val LocalMotion = staticCompositionLocalOf { Motion() }
+
+/** Android's "Remove animations" accessibility setting. */
+fun systemReducesMotion(context: android.content.Context): Boolean =
+    android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
 object Clay {
     val colors: ClayColors @Composable get() = LocalClay.current
 }
@@ -62,12 +73,14 @@ fun ZeusTheme(settings: AppearanceSettings = AppearanceSettings(), content: @Com
     val dark = isDarkAt(now, settings, systemDark)
     val pal = Palettes.byId(settings.palette)
     val target = if (dark) pal.dark else pal.light
-    val fade = tween<Color>(300)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val motion = remember(settings.lite) { Motion(animate = !settings.lite && !systemReducesMotion(context), lite = settings.lite) }
+    val fade: androidx.compose.animation.core.AnimationSpec<Color> = if (motion.animate) tween(300) else androidx.compose.animation.core.snap()
     val bg by animateColorAsState(target.background, fade, label = "bg")
     val surface by animateColorAsState(target.surface, fade, label = "surface")
     val text by animateColorAsState(target.text, fade, label = "text")
     val muted by animateColorAsState(target.muted, fade, label = "muted")
-    val colors = target.copy(background = bg, surface = surface, text = text, muted = muted)
+    val colors = target.copy(background = bg, surface = surface, text = text, muted = muted, flat = settings.lite)
 
     val scheme = if (dark) darkColorScheme(
         primary = target.violet5, onPrimary = Color.White, background = bg, surface = surface,
@@ -78,7 +91,7 @@ fun ZeusTheme(settings: AppearanceSettings = AppearanceSettings(), content: @Com
         onBackground = text, onSurface = text, error = target.peachInk, secondary = target.peach5,
         surfaceVariant = target.violet1, onSurfaceVariant = muted,
     )
-    CompositionLocalProvider(LocalClay provides colors, LocalHapticsEnabled provides settings.haptics) {
+    CompositionLocalProvider(LocalClay provides colors, LocalHapticsEnabled provides settings.haptics, LocalMotion provides motion) {
         MaterialTheme(colorScheme = scheme, typography = ZeusTypography, content = content)
     }
 }

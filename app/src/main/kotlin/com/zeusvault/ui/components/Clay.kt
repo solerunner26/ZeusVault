@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import com.zeusvault.core.brand.Brands
@@ -263,9 +264,22 @@ fun ChipRow(options: List<String>, selected: String?, onSelect: (String) -> Unit
 }
 
 /** Progress tracks are pressed in, fills are raised. */
+/**
+ * Charts draw themselves in: from 0 to [target] when they first appear, then ease to new values.
+ * In Lite mode, or with Android's "Remove animations", the value is shown at once.
+ */
+@Composable
+fun drawIn(target: Float, durationMs: Int = 700): Float {
+    val reduce = reduceMotion()
+    val anim = remember { Animatable(if (reduce) target else 0f) }
+    LaunchedEffect(target, reduce) { if (reduce) anim.snapTo(target) else anim.animateTo(target, tween(durationMs, easing = FastOutSlowInEasing)) }
+    return anim.value
+}
+
 @Composable
 fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier, peach: Boolean = false, height: Dp = 10.dp) {
     val c = Clay.colors
+    @Suppress("NAME_SHADOWING") val fraction = drawIn(fraction.coerceIn(0f, 1f))
     Box(modifier.fillMaxWidth().height(height).clayInset(c, height / 2, c.violet1)) {
         Box(
             Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height).clip(RoundedCornerShape(height / 2))
@@ -277,6 +291,7 @@ fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier, peach: Boolean
 @Composable
 fun Ring(fraction: Float, size: Dp = 46.dp, stroke: Dp = 7.dp, color: Color = Clay.colors.violet5, description: String? = null) {
     val track = color.copy(alpha = if (Clay.colors.isDark) 0.28f else 0.18f)
+    @Suppress("NAME_SHADOWING") val fraction = drawIn(fraction.coerceIn(0f, 1f), 900)
     Canvas(Modifier.size(size).semantics { description?.let { contentDescription = it } }) {
         val s = stroke.toPx()
         drawArc(track, 0f, 360f, false, style = Stroke(s), topLeft = Offset(s / 2, s / 2), size = Size(this.size.width - s, this.size.height - s))
@@ -290,6 +305,7 @@ val ChartPalette @Composable get() = listOf(Clay.colors.violet5, Clay.colors.pea
 fun Donut(values: List<Float>, size: Dp = 88.dp, stroke: Dp = 12.dp, description: String) {
     val palette = ChartPalette
     val track = Clay.colors.violet1
+    val reveal = drawIn(1f, 900)
     Canvas(Modifier.size(size).semantics { contentDescription = description }) {
         val s = stroke.toPx()
         val tl = Offset(s / 2, s / 2)
@@ -299,8 +315,8 @@ fun Donut(values: List<Float>, size: Dp = 88.dp, stroke: Dp = 12.dp, description
         if (total <= 0f) return@Canvas
         var start = -90f
         values.forEachIndexed { i, v ->
-            val sweep = 360f * v / total
-            drawArc(palette[i % palette.size], start, (sweep - 3f).coerceAtLeast(0.5f), false, style = Stroke(s, cap = StrokeCap.Round), topLeft = tl, size = sz)
+            val sweep = 360f * v / total * reveal
+            drawArc(palette[i % palette.size], start, (sweep - 3f * reveal).coerceAtLeast(0.5f), false, style = Stroke(s, cap = StrokeCap.Round), topLeft = tl, size = sz)
             start += sweep
         }
     }
@@ -310,8 +326,11 @@ fun Donut(values: List<Float>, size: Dp = 88.dp, stroke: Dp = 12.dp, description
 @Composable
 fun TrendLine(points: List<Float>, modifier: Modifier = Modifier, description: String) {
     val c = Clay.colors
+    val reveal = drawIn(1f, 1000)
     Canvas(modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = description }) {
         if (points.size < 2) return@Canvas
+        // Drawn left to right as it appears.
+        clipRect(right = size.width * reveal + 12f) {
         val min = points.min()
         val max = points.max()
         val span = (max - min).takeIf { it > 0f } ?: 1f
@@ -321,19 +340,21 @@ fun TrendLine(points: List<Float>, modifier: Modifier = Modifier, description: S
         val area = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
         drawPath(area, Brush.verticalGradient(listOf(c.violet3.copy(alpha = 0.35f), Color.Transparent)))
         drawPath(line, c.violet5, style = Stroke(5f, cap = StrokeCap.Round))
-        drawCircle(c.peach5, 9f, pt(points.lastIndex))
+        if (reveal > 0.98f) drawCircle(c.peach5, 9f, pt(points.lastIndex))
+        }
     }
 }
 
 @Composable
 fun BarChart(values: List<Float>, labels: List<String>, modifier: Modifier = Modifier, description: String) {
     val c = Clay.colors
+    val grow = drawIn(1f, 800)
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().height(80.dp).semantics { contentDescription = description }) {
             val max = (values.maxOrNull() ?: 0f).coerceAtLeast(1f)
             val bw = size.width / (values.size * 2f)
             values.forEachIndexed { i, v ->
-                val h = (size.height - 4f) * v / max
+                val h = (size.height - 4f) * v / max * grow
                 drawRoundRect(if (i == values.lastIndex) c.violet5 else c.violet3, Offset(i * 2 * bw + bw / 2, size.height - h), Size(bw, h), androidx.compose.ui.geometry.CornerRadius(10f, 10f))
             }
         }
@@ -500,11 +521,9 @@ fun Modifier.decor(tone: Tone, radius: Dp, dark: Boolean = false): Modifier = if
     }
 }
 
+/** True in Lite mode or when Android's "Remove animations" is on. */
 @Composable
-private fun reduceMotion(): Boolean {
-    val ctx = LocalContext.current
-    return remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
-}
+fun reduceMotion(): Boolean = !com.zeusvault.ui.theme.LocalMotion.current.animate
 
 /** Amounts count up when they first appear or change; tabular figures keep them from jumping. */
 @Composable

@@ -52,7 +52,43 @@ fun MainNav() {
 
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize()) {
-            NavHost(nav, startDestination = "home", enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) {
+            // Tabs cross-fade; going deeper slides in from the right, going back slides the other way.
+            // Lite mode and Android's "Remove animations" switch every transition off.
+            val animate = com.zeusvault.ui.theme.LocalMotion.current.animate
+            val tabs = androidx.compose.runtime.remember { setOf("home", "vault", "expenses", "search", "me") }
+            val ease = androidx.compose.animation.core.FastOutSlowInEasing
+            fun betweenTabs(a: androidx.navigation.NavBackStackEntry, b: androidx.navigation.NavBackStackEntry) = a.destination.route in tabs && b.destination.route in tabs
+            NavHost(
+                nav, startDestination = "home",
+                enterTransition = {
+                    when {
+                        !animate -> androidx.compose.animation.EnterTransition.None
+                        betweenTabs(initialState, targetState) -> fadeIn(androidx.compose.animation.core.tween(180))
+                        else -> fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280, easing = ease)) { it / 6 }
+                    }
+                },
+                exitTransition = {
+                    when {
+                        !animate -> androidx.compose.animation.ExitTransition.None
+                        betweenTabs(initialState, targetState) -> fadeOut(androidx.compose.animation.core.tween(120))
+                        else -> fadeOut(androidx.compose.animation.core.tween(180)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(280, easing = ease)) { -it / 12 }
+                    }
+                },
+                popEnterTransition = {
+                    when {
+                        !animate -> androidx.compose.animation.EnterTransition.None
+                        betweenTabs(initialState, targetState) -> fadeIn(androidx.compose.animation.core.tween(180))
+                        else -> fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(280, easing = ease)) { -it / 12 }
+                    }
+                },
+                popExitTransition = {
+                    when {
+                        !animate -> androidx.compose.animation.ExitTransition.None
+                        betweenTabs(initialState, targetState) -> fadeOut(androidx.compose.animation.core.tween(120))
+                        else -> fadeOut(androidx.compose.animation.core.tween(180)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(280, easing = ease)) { it / 6 }
+                    }
+                },
+            ) {
                 composable("home") { HomeScreen() }
                 composable("vault") { VaultScreen() }
                 composable("expenses") { ExpensesScreen() }

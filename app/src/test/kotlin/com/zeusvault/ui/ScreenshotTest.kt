@@ -59,12 +59,13 @@ class ScreenshotTest {
         var mode by mutableStateOf(ThemeMode.LIGHT)
         var palette by mutableStateOf("violet")
         var fontScale by mutableStateOf(1f)
+        var lite by mutableStateOf(false)
         val auth = FreshAuth(rule.activity, app)
         rule.setContent {
             val host = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             val d = androidx.compose.ui.platform.LocalDensity.current
-            ZeusTheme(AppearanceSettings(mode = mode, palette = palette)) {
+            ZeusTheme(AppearanceSettings(mode = mode, palette = palette, lite = lite)) {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, fontScale), LocalApp provides app, LocalAuth provides auth, LocalSnacks provides remember { Snacks(host, scope) }, LocalSession provides session) {
                     androidx.compose.foundation.layout.Box {
                         MainNav()
@@ -111,6 +112,19 @@ class ScreenshotTest {
             val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
             File(out, "29c_import_review_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        // Lite mode: flat cards, no shadows.
+        palette = "violet"; fontScale = 1f; lite = true
+        for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            mode = m
+            for ((route, name) in listOf("home" to "01_home", "expenses" to "03_expenses", "vault" to "02_vault", "edit/credit_card/0" to "26_add_card")) {
+                app.pendingRoute.value = route
+                rule.waitUntil(5_000) { app.pendingRoute.value == null }
+                rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+                val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+                File(out, "lite_${name}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        lite = false
         // Large text (Accessibility > Font size at 150%): nothing may clip or overlap.
         palette = "violet"; mode = ThemeMode.LIGHT; fontScale = 1.5f
         for ((route, name) in listOf("home" to "01_home", "expenses" to "03_expenses", "edit/credit_card/0" to "26_add_card", "reminders" to "20_reminders", "me" to "05_me", "import" to "29b_import")) {

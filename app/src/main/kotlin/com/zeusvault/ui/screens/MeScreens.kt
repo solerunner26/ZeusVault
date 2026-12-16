@@ -234,7 +234,15 @@ fun AppearanceScreen() {
         }
         item {
             ClayCard(Modifier.fillMaxWidth()) {
-                SwitchRow("Haptics and press bounce", "Gentle buzz on taps, saves and errors", a.haptics) { v -> set { it.copy(haptics = v) } }
+                SwitchRow("Haptics", "Gentle buzz on taps, saves and errors", a.haptics) { v -> set { it.copy(haptics = v) } }
+            }
+        }
+        item {
+            ClayCard(Modifier.fillMaxWidth().testTag("lite_card")) {
+                SwitchRow("Lite mode", "No animations, and flat cards instead of soft shadows. Turn on if the app feels slow on this phone.", a.lite) { v -> set { it.copy(lite = v) } }
+                if (!a.lite && com.zeusvault.ui.theme.systemReducesMotion(androidx.compose.ui.platform.LocalContext.current)) {
+                    Text("Animations are already off because Android's \"Remove animations\" setting is on.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                }
             }
         }
     }

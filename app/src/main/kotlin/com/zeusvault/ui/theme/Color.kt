@@ -28,6 +28,8 @@ data class ClayColors(
     val highlight: Color,
     val innerShade: Color,
     val success: Color,
+    /** Lite mode: cards are drawn flat (fill and hairline) instead of with soft clay shadows. */
+    val flat: Boolean = false,
 )
 
 val LightClay = ClayColors(
