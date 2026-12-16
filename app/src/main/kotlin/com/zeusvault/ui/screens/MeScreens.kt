@@ -126,17 +126,13 @@ fun MeScreen() {
         item {
             ClayCard(Modifier.fillMaxWidth(), onClick = { profile?.let { nav.navigate("edit/my_profile/${it.id}") } }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(photo, profile?.get("first_name") ?: "", 64)
+                    PhotoAvatar(photo, profile?.get("first_name") ?: "", 64, onCamera = takePhoto, onGallery = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(profile?.let { People.nameOf(it) } ?: "Your profile", style = MaterialTheme.typography.titleLarge, color = c.text)
                         Text(profile?.subtitle?.ifBlank { null } ?: "Tap to edit", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                     Pill("Edit")
-                }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("New photo", onClick = takePhoto)
-                    Pill("From gallery", onClick = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                 }
             }
         }
@@ -147,7 +143,6 @@ fun MeScreen() {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 RecordRow("Emergency sheet", "For your family", icon = ZIcons.Warning, peachIcon = true, onClick = { nav.navigate("planning/emergency") })
-                RecordRow("Mediclaim", "Health policies, claims and renewals", icon = ZIcons.Shield, onClick = { nav.navigate("mediclaim") })
                 RecordRow("Annual review", "The booklet's 10-point check", icon = ZIcons.Planning, onClick = { nav.navigate("planning/review") })
                 RecordRow("Reminders", "Every due date", icon = ZIcons.Bell, onClick = { nav.navigate("reminders") })
                 RecordRow("Reports", "Password-locked PDFs", icon = ZIcons.Pdf, onClick = { nav.navigate("reports") })
@@ -256,7 +251,7 @@ fun AppearanceScreen() {
                 Spacer(Modifier.height(10.dp))
                 com.zeusvault.ui.theme.SurfaceStyle.entries.chunked(2).forEach { pair ->
                     Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { st -> StylePreview(st, a.style == st, a.palette, Modifier.weight(1f)) { set { it.copy(style = st) } } }
+                        pair.forEach { st -> StylePreview(st, a.style == st, a.palette, Modifier.weight(1f)) { set { it.copy(style = st, palette = if (st == com.zeusvault.ui.theme.SurfaceStyle.WALLET && it.palette == "violet") "wallet" else it.palette) } } }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
@@ -630,7 +625,6 @@ fun ReportsScreen() {
     var hide by remember { mutableStateOf(true) }
     var scans by remember { mutableStateOf(false) }
     var passwords by remember { mutableStateOf(false) }
-    var stamp by remember { mutableStateOf(true) }
     var askMask by remember { mutableStateOf(false) }
     var pw by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -664,7 +658,6 @@ fun ReportsScreen() {
             ClayCard(Modifier.fillMaxWidth()) {
                 SwitchRow("Hide full numbers", "Show only the last 4 digits", hide) { hide = it }
                 SwitchRow("Add document scans", if (hide) "Pictures attached to records, with Aadhaar and ID numbers covered" else "Pictures attached to records", scans) { scans = it }
-                SwitchRow("Stamp with your name and mobile", "On every page, so whoever gets it knows it came from you", stamp) { stamp = it }
                 if (kind == ReportKind.WHOLE || kind == ReportKind.SECTION || kind == ReportKind.CHOSEN) SwitchRow("Include passwords", "Off by default. Only in a password-locked PDF.", passwords) { passwords = it }
             }
         }
@@ -727,8 +720,7 @@ fun ReportsScreen() {
                             ReportKind.WISHLIST -> ReportBuilder.wishlist(s.db.lists().wishes().first())
                             ReportKind.EMERGENCY -> ReportBuilder.emergencyDoc(ReportBuilder.emergencySheet(all, people))
                         }
-                        val me = all.firstOrNull { it.type.id == "my_profile" }
-                        val stamped = if (stamp && me != null) doc.copy(stamp = com.zeusvault.core.reports.Stamp(People.nameOf(me), me["mobile1"]?.let { m -> "+91 $m" }, LocalDate.now())) else doc
+                        val stamped = doc
                         made = "${doc.title} · about ${doc.pageEstimate} pages · made on this phone"
                         PdfWriter.write(context, stamped, password, masked = hide)
                     }
@@ -745,7 +737,7 @@ fun ReportsScreen() {
 @Composable
 private fun StylePreview(style: com.zeusvault.ui.theme.SurfaceStyle, selected: Boolean, palette: String, modifier: Modifier, onPick: () -> Unit) {
     val c = Clay.colors
-    val pal = com.zeusvault.ui.theme.Palettes.byId(palette).let { if (c.isDark) it.dark else it.light }
+    val pal = com.zeusvault.ui.theme.Palettes.byId(if (style == com.zeusvault.ui.theme.SurfaceStyle.WALLET && palette == "violet") "wallet" else palette).let { if (c.isDark) it.dark else it.light }
     val pc = pal.copy(
         surface = if (style == com.zeusvault.ui.theme.SurfaceStyle.NEUMORPHIC) pal.background else pal.surface,
         glass = style == com.zeusvault.ui.theme.SurfaceStyle.GLASS, style = style,

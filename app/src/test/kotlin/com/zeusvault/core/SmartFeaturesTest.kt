@@ -90,7 +90,8 @@ class SmartFeaturesTest {
         assertEquals("ABCDE4141F", SmartFiling.numberFor("PAN card", panText))
         assertEquals("Class x marksheet", SmartFiling.certificateTitle("CBSE\nClass X Marksheet\nRoll 22", null))
         assertTrue(Documents.hasTwoSides("Aadhaar"))
-        assertFalse(Documents.hasTwoSides("Passport"))
+        assertTrue(Documents.hasTwoSides("Passport"))
+        assertFalse(Documents.hasTwoSides("Birth certificate"))
     }
 
     @Test fun aadhaarIsMaskedExceptItsLastFourDigits() {

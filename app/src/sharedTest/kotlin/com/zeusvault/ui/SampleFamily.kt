@@ -40,6 +40,7 @@ object SampleFamily {
         "category/EDUCATION" to "70_education", "profile/${ids["aarav"]}" to "71_profile_child", "profile/${ids["meera"]}" to "72_profile_spouse",
         "education/${ids["aarav"]}" to "73_education_child", "record/${ids["aadhaar"]}" to "74_document_detail", "edit/certificate/0" to "75_add_certificate",
         "record/${ids["cert"]}" to "76_certificate_detail", "edit/document_location/0" to "77_add_document",
+        "scan/0/newdoc" to "78_scan_pick_document", "scan/0/newcert" to "79_scan_pick_certificate", "mediclaim" to "80_mediclaim",
     )
 
     suspend fun seed(s: Session, app: AppContainer) {
@@ -111,6 +112,9 @@ object SampleFamily {
                 source = if (m.first == "CASH") "MANUAL" else "SMS", timestamp = at(i.toLong().coerceAtMost(LocalDate.now().dayOfMonth - 1L)), needsReview = i == 6))
         }
         s.db.expenses().insert(ExpenseEntity(amountPaise = 500000, direction = "DEBIT", payee = "ATM", payeeKey = "atm", category = "Cash", method = "CASH", bankKey = "sbi", source = "SMS", timestamp = at(0), isTransfer = true))
+        // A card bill paid from SBI through CRED: settled against the card, not counted again.
+        s.db.expenses().insert(ExpenseEntity(amountPaise = 2149000, direction = "DEBIT", payee = "Cred", payeeKey = "cred", category = "Other", method = "UPI", bankKey = "sbi", source = "SMS", timestamp = at(1)))
+        s.db.expenses().insert(ExpenseEntity(amountPaise = 2149000, direction = "CREDIT", payee = "Payment received", payeeKey = "paymentreceived", category = "Transfers", method = "CREDIT_CARD", bankKey = "hdfc", last4 = "1184", source = "SMS", timestamp = at(1), isTransfer = true))
         s.db.expenses().insert(ExpenseEntity(amountPaise = 8650000, direction = "CREDIT", payee = "Salary Acme", payeeKey = "salaryacme", category = "Income", method = "NETBANKING", bankKey = "hdfc", source = "SMS", timestamp = at(0)))
         s.expenses.putBudget(BudgetEntity("Groceries", 1400000)); s.expenses.putBudget(BudgetEntity("Food", 160000))
         s.expenses.putBudget(BudgetEntity("Bills", 900000)); s.expenses.putBudget(BudgetEntity("Travel", 800000))

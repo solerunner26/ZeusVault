@@ -19,30 +19,31 @@ import java.io.ByteArrayOutputStream
  * Every PDF is password protected with AES-256 and made on the phone. The password is asked each
  * time and never stored.
  *
- * Layout: a violet title band, tinted section bands, records with an accent bar and striped rows,
- * a footer on every page (confidential, masked or not, who made it, page n of N) and, when the
- * person asks for it, a stamp with their name and mobile at the end.
+ * Layout: a letterhead with the Zeus Vault logo and name, the report title in large dark type,
+ * tinted section bands, records with an accent bar and striped rows set in 11 pt high-contrast text,
+ * the logo as a faint watermark in the middle of every page, and a footer with the small logo,
+ * "Confidential", whether numbers are masked, and page n of N.
  */
 object PdfWriter {
-    private const val MARGIN = 44f
-    private const val LINE = 15f
+    private const val MARGIN = 48f
+    private const val LINE = 16f
     private val VIOLET = floatArrayOf(0x6F / 255f, 0x5C / 255f, 0xE8 / 255f)
-    private val INK = floatArrayOf(0x4A / 255f, 0x3B / 255f, 0xB5 / 255f)
-    private val TEXT = floatArrayOf(0x2B / 255f, 0x25 / 255f, 0x50 / 255f)
-    private val MUTED = floatArrayOf(0x6A / 255f, 0x63 / 255f, 0x8F / 255f)
-    private val TINT = floatArrayOf(0xE9 / 255f, 0xE3 / 255f, 0xFF / 255f)
-    private val STRIPE = floatArrayOf(0xF7 / 255f, 0xF5 / 255f, 0xFF / 255f)
-    private val LINE_C = floatArrayOf(0xD3 / 255f, 0xC8 / 255f, 0xFF / 255f)
+    private val INK = floatArrayOf(0x3E / 255f, 0x2F / 255f, 0xA6 / 255f)
+    private val TEXT = floatArrayOf(0x16 / 255f, 0x13 / 255f, 0x2E / 255f)
+    private val LABEL = floatArrayOf(0x4A / 255f, 0x45 / 255f, 0x66 / 255f)
+    private val MUTED = floatArrayOf(0x5E / 255f, 0x59 / 255f, 0x7A / 255f)
+    private val TINT = floatArrayOf(0xEE / 255f, 0xEA / 255f, 0xFF / 255f)
+    private val STRIPE = floatArrayOf(0xF8 / 255f, 0xF7 / 255f, 0xFC / 255f)
+    private val LINE_C = floatArrayOf(0xDD / 255f, 0xD6 / 255f, 0xF5 / 255f)
     private val PEACH = floatArrayOf(0xFF / 255f, 0x86 / 255f, 0x56 / 255f)
-    private val WHITE = floatArrayOf(1f, 1f, 1f)
 
     fun write(context: Context, doc: ReportDoc, password: String?, masked: Boolean = true): ByteArray {
         PDFBoxResourceLoader.init(context.applicationContext)
         PDDocument().use { pdf ->
             val fonts = loadFonts(context, pdf)
-            val w = Writer(pdf, fonts.first, fonts.second, doc.title)
             val mark = runCatching { BitmapFactory.decodeResource(context.resources, com.zeusvault.R.drawable.zv_mark) }.getOrNull()
-            w.title(doc.title, doc.subtitle, doc.stamp, mark)
+            val w = Writer(pdf, fonts.first, fonts.second, doc.title, mark)
+            w.title(doc.title, doc.subtitle, masked)
             doc.sections.forEach { s ->
                 w.heading(s.heading)
                 s.blocks.forEach { b ->
@@ -52,9 +53,8 @@ object PdfWriter {
                     w.gap()
                 }
             }
-            doc.stamp?.let { w.stamp(it) }
             w.close()
-            w.footers(masked, doc.stamp)
+            w.decorate(masked)
             if (password != null) {
                 val perms = AccessPermission().apply { setCanModify(false); setCanExtractContent(false) }
                 val policy = StandardProtectionPolicy(password + "#owner" + System.nanoTime(), password, perms)
@@ -72,14 +72,31 @@ object PdfWriter {
         PDType1Font.HELVETICA to PDType1Font.HELVETICA_BOLD
     }
 
-    private class Writer(val pdf: PDDocument, val font: PDFont, val bold: PDFont, val docTitle: String) {
+    private class Writer(val pdf: PDDocument, val font: PDFont, val bold: PDFont, val docTitle: String, val markBmp: android.graphics.Bitmap?) {
         var page: PDPage? = null
         var cs: PDPageContentStream? = null
         var y = 0f
         val pageW = PDRectangle.A4.width
         val pageH = PDRectangle.A4.height
         val width = pageW - 2 * MARGIN
-        val bottom = MARGIN + 26f // room for the footer
+        val bottom = MARGIN + 34f // room for the footer
+        val mark by lazy { markBmp?.let { com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(pdf, it) } }
+        /** The watermark: the logo faded into white ahead of time, so no transparency is needed. */
+        val faint by lazy {
+            markBmp?.let { m ->
+                // Blend each pixel 6 % into white by hand (canvas alpha is not drawn the same on every phone).
+                val px = IntArray(m.width * m.height).also { m.getPixels(it, 0, m.width, 0, 0, m.width, m.height) }
+                for (i in px.indices) {
+                    val p = px[i]; val a = (p ushr 24) / 255f * 0.06f
+                    fun ch(sh: Int) = (255 - (255 - ((p shr sh) and 0xFF)) * a).toInt().coerceIn(0, 255)
+                    px[i] = (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+                }
+                val b = android.graphics.Bitmap.createBitmap(px, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
+                JPEGFactory.createFromImage(pdf, b, 0.9f)
+            }
+        }
+        /** The font file has one weight, so headings are drawn with a thin outline to make them bold. */
+        val fakeBold = font === bold
 
         fun safe(f: PDFont, s: String): String {
             val sb = StringBuilder()
@@ -116,25 +133,28 @@ object PdfWriter {
                 cs = PDPageContentStream(pdf, p)
                 y = pageH - MARGIN
                 if (pdf.numberOfPages > 1) {
-                    // A slim running header on later pages.
-                    text(font, 9f, MARGIN, docTitle, MUTED)
-                    rect(MARGIN, y - 6f, width, 0.8f, LINE_C)
-                    y -= 24f
+                    // Running header on later pages: small logo, report title.
+                    mark?.let { cs!!.drawImage(it, MARGIN, y - 6f, 18f, 18f) }
+                    textAt(bold, 10f, MARGIN + 26f, y, docTitle, INK, true)
+                    rect(MARGIN, y - 12f, width, 0.8f, LINE_C)
+                    y -= 34f
                 }
             }
         }
 
-        fun text(f: PDFont, size: Float, x: Float, s: String, color: FloatArray = TEXT) {
+        fun textAt(f: PDFont, size: Float, x: Float, yy: Float, s: String, color: FloatArray, heavy: Boolean = false) {
             val c = cs!!
             fill(color)
-            c.beginText(); c.setFont(f, size); c.newLineAtOffset(x, y); c.showText(safe(f, s)); c.endText()
+            c.beginText()
+            if (fakeBold) {
+                // A thin outline on every letter gives the light font a solid, readable weight; more for headings.
+                stroke(color); c.setLineWidth(size * (if (heavy) 0.07f else 0.018f))
+                c.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_STROKE)
+            }
+            c.setFont(f, size); c.newLineAtOffset(x, yy); c.showText(safe(f, s)); c.endText()
         }
 
-        fun textAt(f: PDFont, size: Float, x: Float, yy: Float, s: String, color: FloatArray) {
-            val c = cs!!
-            fill(color)
-            c.beginText(); c.setFont(f, size); c.newLineAtOffset(x, yy); c.showText(safe(f, s)); c.endText()
-        }
+        fun text(f: PDFont, size: Float, x: Float, s: String, color: FloatArray = TEXT, heavy: Boolean = false) = textAt(f, size, x, y, s, color, heavy)
 
         fun wrap(f: PDFont, size: Float, s: String, maxW: Float): List<String> {
             val lines = mutableListOf<String>()
@@ -149,104 +169,95 @@ object PdfWriter {
             return lines.ifEmpty { listOf("") }
         }
 
-        fun title(t: String, sub: String, stamp: Stamp?, mark: android.graphics.Bitmap? = null) {
-            ensure(140f)
-            // Full-width violet band with a peach edge.
-            val bandH = 118f
-            rect(0f, pageH - bandH, pageW, bandH, VIOLET)
-            rect(0f, pageH - bandH - 4f, pageW, 4f, PEACH)
-            mark?.let {
-                val img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(pdf, it)
-                fill(WHITE); roundRect(pageW - MARGIN - 56f, pageH - 86f, 56f, 56f, 16f); cs!!.fill()
-                cs!!.drawImage(img, pageW - MARGIN - 50f, pageH - 80f, 44f, 44f)
-            }
-            textAt(bold, 24f, MARGIN, pageH - 58f, t, WHITE)
-            textAt(font, 11f, MARGIN, pageH - 78f, sub, WHITE)
-            stamp?.let { textAt(font, 10f, MARGIN, pageH - 96f, listOfNotNull("Prepared by ${it.name}", it.phone).joinToString("  |  "), TINT) }
-            y = pageH - bandH - 30f
+        /** Letterhead: the logo with the app's name, then the title in large dark type and a short rule. */
+        fun title(t: String, sub: String, masked: Boolean) {
+            ensure(200f)
+            val top = pageH - MARGIN
+            mark?.let { cs!!.drawImage(it, MARGIN, top - 54f, 54f, 54f) }
+            val x = MARGIN + (if (mark != null) 66f else 0f)
+            textAt(bold, 18f, x, top - 22f, "Zeus Vault", INK, true)
+            textAt(font, 10f, x, top - 40f, "Family records, private and encrypted", MUTED)
+            val made = "Made on " + com.zeusvault.core.schema.Fmt.full(java.time.LocalDate.now())
+            textAt(font, 10f, MARGIN + width - widthOf(font, 10f, made), top - 22f, made, MUTED)
+            val conf = if (masked) "Confidential  -  numbers masked" else "Confidential  -  full numbers"
+            fill(TINT); roundRect(MARGIN + width - widthOf(font, 9.5f, conf) - 20f, top - 47f, widthOf(font, 9.5f, conf) + 20f, 18f, 9f); cs!!.fill()
+            textAt(font, 9.5f, MARGIN + width - widthOf(font, 9.5f, conf) - 10f, top - 41.5f, conf, INK)
+            rect(MARGIN, top - 70f, width, 1.2f, VIOLET)
+            rect(MARGIN, top - 70f, 64f, 3f, PEACH)
+            y = top - 106f
+            wrap(bold, 26f, t, width).forEach { l -> text(bold, 26f, MARGIN, l, TEXT, true); y -= 32f }
+            y += 8f
+            wrap(font, 12f, sub, width).forEach { l -> text(font, 12f, MARGIN, l, LABEL); y -= 17f }
+            y -= 18f
         }
 
         fun heading(h: String) {
-            ensure(48f)
-            y -= 4f
-            fill(TINT); roundRect(MARGIN, y - 8f, width, 26f, 8f); cs!!.fill()
-            rect(MARGIN, y - 8f, 4f, 26f, VIOLET)
-            textAt(bold, 13.5f, MARGIN + 14f, y, h.uppercase(), INK)
-            y -= 34f
+            ensure(60f)
+            y -= 6f
+            fill(TINT); roundRect(MARGIN, y - 9f, width, 28f, 8f); cs!!.fill()
+            rect(MARGIN, y - 9f, 4f, 28f, VIOLET)
+            text(bold, 14f, MARGIN + 14f, h, INK, true)
+            y -= 36f
         }
 
         fun block(t: String, sub: String?) {
-            ensure(46f)
-            val h = if (sub != null) 30f else 16f
-            rect(MARGIN, y - h + 12f, 3f, h, PEACH)
-            text(bold, 12.5f, MARGIN + 10f, t); y -= LINE
-            sub?.let { text(font, 9f, MARGIN + 10f, it, MUTED); y -= LINE }
+            ensure(56f)
+            val h = if (sub != null) 34f else 18f
+            rect(MARGIN, y - h + 13f, 3f, h, PEACH)
+            text(bold, 13f, MARGIN + 11f, t, TEXT, true); y -= LINE + 1f
+            sub?.let { text(font, 10f, MARGIN + 11f, it, MUTED); y -= LINE }
             y -= 3f
         }
 
         fun row(label: String, value: String, striped: Boolean) {
-            val lines = wrap(font, 10.5f, value, width * 0.58f)
-            val h = LINE * lines.size + 4f
+            val labelLines = wrap(font, 10f, label, width * 0.34f)
+            val lines = wrap(font, 11f, value, width * 0.58f)
+            val n = maxOf(lines.size, labelLines.size)
+            val h = LINE * n + 6f
             ensure(h)
-            if (striped) rect(MARGIN, y - h + 11f, width, h, STRIPE)
-            text(font, 10f, MARGIN + 10f, label, MUTED)
-            lines.forEach { l -> text(font, 10.5f, MARGIN + width * 0.40f, l, TEXT); y -= LINE }
-            y -= 4f
+            if (striped) rect(MARGIN, y - h + 12f, width, h, STRIPE)
+            val y0 = y
+            labelLines.forEachIndexed { i, l -> textAt(font, 10f, MARGIN + 11f, y0 - i * LINE, l, LABEL) }
+            lines.forEachIndexed { i, l -> textAt(font, 11f, MARGIN + width * 0.38f, y0 - i * LINE, l, TEXT) }
+            y -= LINE * n + 6f
         }
 
         fun image(bytes: ByteArray) {
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
-            val img = JPEGFactory.createFromImage(pdf, bmp, 0.8f)
-            val w = width * 0.6f
-            val h = minOf(w * bmp.height / bmp.width, pageH - MARGIN * 2 - 80f)
-            ensure(h + 14)
+            val img = JPEGFactory.createFromImage(pdf, bmp, 0.85f)
+            val maxW = width * 0.7f
+            val h = minOf(maxW * bmp.height / bmp.width, pageH - MARGIN * 2 - 100f)
+            val w = h * bmp.width / bmp.height
+            ensure(h + 16)
             y -= h
-            cs!!.drawImage(img, MARGIN + 10, y, w * (h / (w * bmp.height / bmp.width)), h)
-            stroke(LINE_C); cs!!.setLineWidth(0.8f); cs!!.addRect(MARGIN + 10, y, w * (h / (w * bmp.height / bmp.width)), h); cs!!.stroke()
-            y -= 12f
+            cs!!.drawImage(img, MARGIN + 11, y, w, h)
+            stroke(LINE_C); cs!!.setLineWidth(0.8f); cs!!.addRect(MARGIN + 11, y, w, h); cs!!.stroke()
+            y -= 14f
         }
 
-        /** The rubber stamp: name, mobile and date in a tilted double frame. */
-        fun stamp(s: Stamp) {
-            ensure(130f)
-            val w = 190f; val h = 92f
-            val cx = MARGIN + width - w / 2 - 6f
-            val cy = y - h / 2 - 14f
-            val c = cs!!
-            c.saveGraphicsState()
-            val gs = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = 0.88f; strokingAlphaConstant = 0.88f }
-            c.setGraphicsStateParameters(gs)
-            c.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(-8.0), cx, cy))
-            stroke(INK)
-            c.setLineWidth(2.4f); roundRect(-w / 2, -h / 2, w, h, 12f); c.stroke()
-            c.setLineWidth(0.9f); roundRect(-w / 2 + 5f, -h / 2 + 5f, w - 10f, h - 10f, 9f); c.stroke()
-            fun centred(f: PDFont, size: Float, yy: Float, str: String) = textAt(f, size, -widthOf(f, size, str) / 2, yy, str, INK)
-            centred(font, 8f, h / 2 - 20f, "P R E P A R E D   B Y")
-            centred(bold, 15f, 4f, s.name.uppercase())
-            s.phone?.let { centred(font, 10.5f, -13f, it) }
-            centred(font, 8.5f, -h / 2 + 14f, com.zeusvault.core.schema.Fmt.full(s.date).uppercase())
-            c.restoreGraphicsState()
-            y -= h + 30f
-        }
-
-        fun gap() { y -= 10f }
+        fun gap() { y -= 12f }
 
         fun close() { cs?.close(); cs = null }
 
-        /** Footer on every page, added once the page count is known. */
-        fun footers(masked: Boolean, stamp: Stamp?) {
+        /** Once the page count is known: a faint logo watermark behind each page, and the footer. */
+        fun decorate(masked: Boolean) {
             val n = pdf.numberOfPages
             pdf.pages.forEachIndexed { i, p ->
+                // Watermark goes underneath the page's content.
+                PDPageContentStream(pdf, p, PDPageContentStream.AppendMode.PREPEND, true, true).use { c ->
+                    cs = c
+                    faint?.let { m ->
+                        val s = 300f
+                        c.drawImage(m, (pageW - s) / 2, (pageH - s) / 2 - 20f, s, s)
+                    }
+                }
                 PDPageContentStream(pdf, p, PDPageContentStream.AppendMode.APPEND, true, true).use { c ->
                     cs = c
-                    rect(MARGIN, MARGIN + 12f, width, 0.8f, LINE_C)
-                    textAt(font, 8.5f, MARGIN, MARGIN, "Zeus Vault  |  Confidential" + if (masked) "  |  Numbers masked" else "  |  Full numbers shown", MUTED)
-                    stamp?.let { st ->
-                        val who = listOfNotNull(st.name, st.phone).joinToString("  ")
-                        textAt(font, 8.5f, MARGIN + width / 2 - widthOf(font, 8.5f, who) / 2 + 40f, MARGIN, who, INK)
-                    }
+                    rect(MARGIN, MARGIN + 16f, width, 0.8f, LINE_C)
+                    mark?.let { c.drawImage(it, MARGIN, MARGIN - 4f, 14f, 14f) }
+                    textAt(font, 9f, MARGIN + 20f, MARGIN, "Zeus Vault  |  Confidential" + if (masked) "  |  Numbers masked" else "  |  Full numbers shown", MUTED)
                     val pg = "Page ${i + 1} of $n"
-                    textAt(font, 8.5f, MARGIN + width - widthOf(font, 8.5f, pg), MARGIN, pg, MUTED)
+                    textAt(font, 9f, MARGIN + width - widthOf(font, 9f, pg), MARGIN, pg, MUTED)
                 }
             }
             cs = null

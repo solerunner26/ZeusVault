@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -149,11 +150,15 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
     val scope = rememberCoroutineScope()
     val pages = remember { mutableStateListOf<ScanPage>() }
     var current by remember { mutableStateOf(0) }
-    var capturing by remember { mutableStateOf(!importing) }
-    var title by remember { mutableStateOf(when (kind) { "card" -> "Card"; "newcert" -> "Certificate"; else -> "Document" }) }
-    // Two sides (cards and IDs like Aadhaar): front, then back. "newdoc" and "newcert" make their record on save.
-    val twoSided = kind == "card" || kind == "id"
+    // "newdoc" and "newcert" make their record on save; the person first picks what it is.
     val makesRecord = recordId == 0L && (kind == "newdoc" || kind == "newcert")
+    var picked by remember { mutableStateOf<com.zeusvault.core.smart.DocCatalog.Entry?>(null) }
+    var prevPick by remember { mutableStateOf<com.zeusvault.core.smart.DocCatalog.Entry?>(null) }
+    var adjust by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(!importing && !makesRecord) }
+    var title by remember { mutableStateOf(when (kind) { "card" -> "Card"; "newcert" -> "Certificate"; else -> "Document" }) }
+    // Two sides (cards and IDs like Aadhaar): front, then back.
+    val twoSided = kind == "card" || kind == "id" || picked?.sides == 2
     var saving by remember { mutableStateOf(false) }
     var createdId by remember { mutableStateOf<Long?>(null) }
     var found by remember { mutableStateOf<List<OcrFields.Found>>(emptyList()) }
@@ -163,8 +168,8 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
     LaunchedEffect(record) { record?.let { title = it.title } }
 
     fun nextSide() = when {
-        (twoSided || kind == "newdoc") && pages.isEmpty() -> "front"
-        (twoSided || kind == "newdoc") && pages.size == 1 -> "back"
+        twoSided && pages.isEmpty() -> "front"
+        twoSided && pages.size == 1 -> "back"
         else -> "page"
     }
     fun addPage(b: Bitmap, q: Quad?) {
@@ -180,6 +185,13 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
     LaunchedEffect(Unit) { app.autoLock.suspended = true }
     DisposableEffect(Unit) { onDispose { app.autoLock.suspended = false; app.autoLock.touch() } }
 
+    if (makesRecord && picked == null) {
+        DocTypePicker(kind == "newcert", onBack = { if (prevPick != null) picked = prevPick else nav.popBackStack() }) { e ->
+            picked = e; title = if (e.label == "Something else") (if (kind == "newcert") "Certificate" else "Document") else e.label
+            if (pages.isEmpty() && !importing) capturing = true
+        }
+        return
+    }
     if (capturing) {
         if (!hasCam) {
             Screen("Scan", onBack = { nav.popBackStack() }) {
@@ -190,7 +202,7 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
         }
         CameraCapture(
             title = "Scan $title",
-            subtitle = if (twoSided) "${if (pages.isEmpty()) "Front" else "Back"} · page ${pages.size + 1}" else "Page ${pages.size + 1}",
+            subtitle = if (twoSided) (if (pages.isEmpty()) "Front side first, then the back" else "Now the back side") else "Page ${pages.size + 1}. Tap Done when all pages are in.",
             onCaptured = { b, q -> addPage(b, q); if (!twoSided || pages.size >= 2) capturing = false },
             onGallery = { gallery.launch("image/*") },
             onPdf = { pdf.launch(arrayOf("application/pdf")) },
@@ -214,10 +226,26 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
             QuadEditor(page) { q -> pages[current] = page.copy(quad = q) }
             if (page.side == "back" && kind == "card") Text("CVV covered automatically. Drag the box to adjust.", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 6.dp))
         }
+        if (makesRecord) picked?.let { e ->
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("scan_kind"), tone = com.zeusvault.ui.components.Tone.VIOLET_TINT) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(e.label, style = MaterialTheme.typography.titleMedium, color = c.text)
+                            Text(if (twoSided) "Front and back, saved together" else "Saved as one ${if (kind == "newcert") "certificate" else "document"}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        }
+                        Pill("Change", onClick = { prevPick = picked; picked = null })
+                    }
+                }
+            }
+        }
         if (page != null) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChipRow(ScanFilter.entries.map { it.label }, page.filter.label) { l -> pages[current] = page.copy(filter = ScanFilter.entries.first { it.label == l }) }
-                ChipRow(listOf("Front", "Back", "Page"), page.side.replaceFirstChar { it.uppercase() }) { l -> pages[current] = page.copy(side = l.lowercase()) }
+                if (!adjust) Pill("Adjust colour or side", onClick = { adjust = true })
+                else {
+                    ChipRow(ScanFilter.entries.map { it.label }, page.filter.label) { l -> pages[current] = page.copy(filter = ScanFilter.entries.first { it.label == l }) }
+                    ChipRow(listOf("Front", "Back", "Page"), page.side.replaceFirstChar { it.uppercase() }) { l -> pages[current] = page.copy(side = l.lowercase()) }
+                }
             }
         }
         item {
@@ -270,9 +298,11 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
                         when {
                             // A new document or certificate: the app files it, then opens it to check.
                             makesRecord -> {
-                                val newId = com.zeusvault.core.smart.SmartFiling.fileNew(s, kind, allText)
+                                val newId = com.zeusvault.core.smart.SmartFiling.fileNew(s, kind, allText, picked)
                                 saved.forEach { s.db.attachments().update(it.copy(recordId = newId)) }
                                 s.records.reindex(newId)
+                                // The person's pick is a label the model can learn from.
+                                if (picked != null) com.zeusvault.core.smart.SmartFiling.learnFrom(s, newId)
                                 createdId = newId
                             }
                             recordId > 0 -> com.zeusvault.core.smart.SmartFiling.fillEmpty(s, recordId, allText)
@@ -532,5 +562,35 @@ fun ViewerScreen(attachmentId: Long) {
                 }
             }
         }
+    }
+}
+
+
+/** "What are you adding?": a searchable, grouped list, so the app asks for the right sides and files it right. */
+@Composable
+private fun DocTypePicker(certificates: Boolean, onBack: () -> Unit, onPick: (com.zeusvault.core.smart.DocCatalog.Entry) -> Unit) {
+    val c = Clay.colors
+    var q by remember { mutableStateOf("") }
+    val all = if (certificates) com.zeusvault.core.smart.DocCatalog.certificates else com.zeusvault.core.smart.DocCatalog.documents
+    val list = com.zeusvault.core.smart.DocCatalog.search(all, q)
+    Screen(if (certificates) "Which certificate?" else "What are you adding?", "Pick one. The app asks for the right sides and files it for you.", onBack = onBack) {
+        item { ClayField("Search", q, { q = it }, testTag = "doc_search") }
+        list.groupBy { it.group }.forEach { (group, entries) ->
+            item { com.zeusvault.ui.components.SectionHeader(group) }
+            entries.chunked(2).forEach { pair ->
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { e ->
+                            ClayCard(Modifier.weight(1f).heightIn(min = 72.dp).testTag("pick_${e.label}"), onClick = { onPick(e) }, clickLabel = "Pick ${e.label}") {
+                                Text(e.label, style = MaterialTheme.typography.titleSmall, color = c.text, maxLines = 2)
+                                Text(if (e.sides == 2) "Front and back" else "One side or pages", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        if (list.isEmpty()) item { Pill("Not listed: add it as something else", onClick = { onPick(all.last()) }) }
     }
 }

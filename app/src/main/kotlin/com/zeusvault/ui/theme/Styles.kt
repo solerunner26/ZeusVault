@@ -148,3 +148,41 @@ object StylesPreview {
     fun DrawScope.aurora(c: ClayColors) = auroraWash(c)
     fun DrawScope.scene(c: ClayColors) = liquidScene(c, size)
 }
+
+
+/*
+ * Bento Expressive (Material 3 Expressive): no shadows at all. Each card is a solid tonal tile a
+ * step deeper than the page, with corners drawn larger than the card's own, so screens read as a
+ * bento grid of bold blocks. Coloured cards (hero, peach) keep their own fill.
+ */
+internal fun Modifier.bentoSurface(c: ClayColors, radius: Dp, fill: Color, brush: Brush?): Modifier = this
+    .clip(RoundedCornerShape(radius * 1.25f))
+    .drawBehind {
+        val path = rr(radius.toPx() * 1.25f)
+        if (brush != null) drawPath(path, brush)
+        else drawPath(path, if (fill == c.surface) lerp(c.surface, c.violet1, if (c.isDark) 0.75f else 0.55f) else fill)
+    }
+
+internal fun Modifier.bentoInset(c: ClayColors, radius: Dp, fill: Color): Modifier = this
+    .clip(RoundedCornerShape(radius * 1.25f))
+    .drawBehind { drawPath(rr(radius.toPx() * 1.25f), lerp(fill, c.violet2, if (c.isDark) 0.35f else 0.45f)) }
+
+/**
+ * Wallet: the clean payments-app look. White cards float on a cool grey page with one wide, very
+ * soft shadow and no outline; at night cards are deep navy with a hairline edge and a faint top glow.
+ */
+internal fun Modifier.walletSurface(c: ClayColors, radius: Dp, fill: Color, brush: Brush?, elevation: Float): Modifier = drawBehind {
+    val path = rr(radius.toPx())
+    drawIntoCanvas { canvas ->
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = fill.toArgb()
+            setShadowLayer(24.dp.toPx() * elevation, 0f, 10.dp.toPx() * elevation, (if (c.isDark) Color.Black.copy(alpha = 0.45f) else Color(0xFF1B2A6B).copy(alpha = 0.08f)).toArgb())
+        }
+        canvas.nativeCanvas.drawPath(path.native(), p)
+    }
+    if (brush != null) drawPath(path, brush) else drawPath(path, fill)
+    if (c.isDark) {
+        drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.Transparent), 0f, size.height * 0.4f))
+        drawPath(rr(radius.toPx(), 0.5.dp.toPx()), Color.White.copy(alpha = 0.07f), style = Stroke(1.dp.toPx()))
+    }
+}

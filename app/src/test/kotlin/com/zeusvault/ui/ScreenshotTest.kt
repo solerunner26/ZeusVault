@@ -12,6 +12,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,6 +96,20 @@ class ScreenshotTest {
                     File(out, "${name}${"bc"[k - 1]}_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { more.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }
+        }
+        // Expenses by account, and the Vault's arrange-and-hide list.
+        for (m in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            mode = m
+            app.pendingRoute.value = "expenses"; rule.waitUntil(5_000) { app.pendingRoute.value == null }; rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+            runCatching { rule.onNodeWithText("Accounts").performClick() }
+            rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+            File(out, "03d_expenses_accounts_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            app.pendingRoute.value = "vault"; rule.waitUntil(5_000) { app.pendingRoute.value == null }; rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+            runCatching { rule.onNodeWithContentDescription("Arrange and hide sections").performClick() }
+            rule.mainClock.advanceTimeBy(1_500); rule.waitForIdle()
+            File(out, "02b_vault_hide_${if (m == ThemeMode.LIGHT) "L" else "D"}.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            runCatching { rule.onNodeWithContentDescription("Done").performClick() }
+            rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
         }
         // Every colour theme, on the screens that show the most colour.
         for (p in com.zeusvault.ui.theme.Palettes.all) {

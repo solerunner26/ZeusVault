@@ -130,7 +130,7 @@ Routes coming from notifications and widgets go through `app.pendingRoute`.
   scene behind each screen; `Modifier.clay()` turns into liquid glass (each card redraws the scene
   behind it, frosted and bent at the edges by a RuntimeShader); the tab bar blurs the live screen
   through `liveBlurBehind`. `ClayColors.glass` switches it, from `AppearanceSettings.glass`.
-- `ui/theme/Styles.kt`: the other card styles (`SurfaceStyle`: Neumorphism, Aurora, Minimal), picked in
+- `ui/theme/Styles.kt`: the other card styles (`SurfaceStyle`: Neumorphism, Aurora, Minimal, Bento Expressive, Wallet), picked in
   Appearance and stored as `AppearanceSettings.style`; `ClayColors.style` routes `clay()`/`clayInset()`.
 - `ui/theme/ClayModifier.kt`: `Modifier.clay()` (soft shadowed surface; flat in Lite mode),
   `clayInset()` (input boxes, tracks), `clayPress()` (press bounce + haptic).
@@ -164,6 +164,9 @@ dates, `dateInput`/`dateShown` for typing, `expiryInput` for MM/YY, `amountInput
 | Document vault (two-sided scans, smart filing, masked sharing) | `core/smart/SmartFiling.kt`, `scan/ShareDoc.kt`, `scan/OcrEngine.kt` | `scan/ScanScreens.kt` (viewer), `VaultScreens.kt` (Documents) |
 | On-phone smart model (classifier that learns from corrections, typo-tolerant search) | `core/smart/Smart.kt` (stored in the vault's `kv` table) | Search, scanner |
 | Education timeline | `core/schema/Schema.kt` (`certificate`, `Education`) | `ui/screens/EducationScreens.kt` |
+| Expenses by account, card bill settlement | `core/domain/MoneyFlow.kt` (`ExpensesRepo.settleCardBills`) | `ui/screens/ExpensesScreens.kt` |
+| Scan type picker and course reading | `core/smart/DocCatalog.kt` | `scan/ScanScreens.kt` (`DocTypePicker`) |
+| Vault sections shown or hidden | `VaultOrder` in `ui/screens/VaultScreens.kt` (`vault_hidden` in `kv`) | Vault |
 | Family profiles and the Home switcher | `ui/screens/ProfileScreens.kt` (`Profiles`, active profile in `kv`) | Home, `profile/{id}` |
 | Passwords and autofill | `core/crypto/Passwords.kt`, `autofill/` | `ui/screens/PasswordScreens.kt` |
 | Reports (locked PDFs) | `core/reports/` | `ui/screens/MeScreens.kt` (Reports) |

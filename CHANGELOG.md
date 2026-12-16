@@ -2,6 +2,26 @@
 
 Newest first. Versions match `versionName` in `app/build.gradle.kts` and the GitHub release tags.
 
+## 1.5.0 (17 Dec 2026)
+- Mediclaim is a section of the Vault now (next to Insurance), no longer under Me.
+- Show or hide any Vault section from the sections button; hidden sections keep their records and stay
+  searchable. Once the vault is in use, the Vault suggests hiding sections that are still empty.
+- Two new styles: Bento Expressive (Material 3 Expressive tonal tiles, no shadows) and Wallet (white
+  cards on a cool page, deep navy at night) with its own Wallet Blue & Mint colours.
+- Scanning starts with "What are you adding?": a searchable list of document types (Aadhaar, PAN,
+  passport, licence, certificates, health, property, money) and certificates (class 10 and 12,
+  diploma, B.Tech, B.Com, MBA, CA and more). The app then asks for exactly the sides it needs and files
+  it under that name. Certificates also read the course and branch ("B.Tech, Computer Engineering").
+  Colour and side settings are tucked under "Adjust".
+- Expenses: a credit card bill paid from a bank account (CRED, net banking, BBPS) is matched to the
+  card and left out, so spends are not counted twice. Bill reminders, statements, mandates, money
+  requests and failed payments are no longer logged. The page has three views: Overview, Accounts
+  (one card per credit card, bank account and cash, with how it was spent and the bill paid) and All
+  spends (filters, 10 days at a time).
+- Reports: no stamp; a letterhead with the Zeus Vault logo, a faint logo watermark on every page,
+  larger and darker text, bold headings and the logo in the footer.
+- Profile photos: tap the photo to take a new one or choose from the gallery.
+
 ## 1.4.0 (17 Dec 2026)
 - Documents are a digital vault: scan with the camera (front and back for Aadhaar, PAN, licences, voter
   ID, RC) or pick photos or a PDF. The app reads each scan on the phone and fills what it is, whose it
@@ -19,7 +39,7 @@ Newest first. Versions match `versionName` in `app/build.gradle.kts` and the Git
 - Styles: Neumorphism, Aurora and Minimal join Clay and Liquid glass in Me › Appearance › Style,
   each with a preview. Clay is the default; a phone that had Glass on keeps it.
 - Reports: new design (title band, section bands, striped rows, page footers) and an optional stamp
-  with your name and mobile. Reports with personal details ask whether to mask numbers first;
+  with your name and mobile (removed in 1.5.0). Reports with personal details ask whether to mask numbers first;
   masked reports also cover ID numbers on included scans.
 - Investments: shares (stock holdings) with symbol, quantity, buy price, value and demat account.
 - Fixes: the Home tab sometimes showed another screen instead of Home; card expiry typed as 0932

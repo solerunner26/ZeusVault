@@ -77,6 +77,8 @@ else if (colors.glass) liquid(colors, radius, fill, brush, elevation, sceneBackd
 else if (colors.style == SurfaceStyle.NEUMORPHIC) neuSurface(colors, radius, fill, brush, elevation)
 else if (colors.style == SurfaceStyle.AURORA) auroraSurface(colors, radius, fill, brush, elevation)
 else if (colors.style == SurfaceStyle.MINIMAL) minimalSurface(colors, radius, fill, brush)
+else if (colors.style == SurfaceStyle.BENTO) bentoSurface(colors, radius, fill, brush)
+else if (colors.style == SurfaceStyle.WALLET) walletSurface(colors, radius, fill, brush, elevation)
 else this
     .drawBehind {
         val r = radius.toPx()
@@ -131,6 +133,8 @@ private fun Modifier.flatClay(colors: ClayColors, radius: Dp, fill: Color, brush
 fun Modifier.clayInset(colors: ClayColors, radius: Dp, fill: Color): Modifier = if (!colors.flat && colors.style == SurfaceStyle.NEUMORPHIC) neuInset(colors, radius, fill)
 else if (!colors.flat && colors.style == SurfaceStyle.AURORA) auroraInset(colors, radius, fill)
 else if (!colors.flat && colors.style == SurfaceStyle.MINIMAL) minimalInset(colors, radius, fill)
+else if (!colors.flat && colors.style == SurfaceStyle.BENTO) bentoInset(colors, radius, fill)
+else if (!colors.flat && colors.style == SurfaceStyle.WALLET) minimalInset(colors, radius, fill)
 else if (colors.glass) this
     .clip(RoundedCornerShape(radius))
     .drawBehind { drawPath(roundRectPath(radius.toPx()), fill.copy(alpha = fill.alpha * 0.6f)) }

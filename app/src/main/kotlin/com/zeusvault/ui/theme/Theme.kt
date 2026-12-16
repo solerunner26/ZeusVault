@@ -27,6 +27,8 @@ enum class SurfaceStyle(val label: String, val blurb: String) {
     NEUMORPHIC("Neumorphism", "Shapes raised out of the page itself, lit from the top left."),
     AURORA("Aurora", "Glowing gradient edges over a soft wash of colour."),
     MINIMAL("Minimal", "Clean cards with fine outlines and nothing extra."),
+    BENTO("Bento Expressive", "Material 3 Expressive: bold tonal tiles in a bento grid, big rounded corners, no shadows."),
+    WALLET("Wallet", "A clean payments-app look: white cards on a cool page, deep navy at night, blue and mint accents."),
     ;
     companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } }
 }

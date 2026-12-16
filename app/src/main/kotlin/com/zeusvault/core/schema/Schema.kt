@@ -140,8 +140,9 @@ object Choices {
 
 /** Kinds of documents, and which have a front and a back (scanned as two sides, shared as one). */
 object Documents {
-    val kinds = listOf("Aadhaar", "PAN card", "Passport", "Driving licence", "Voter ID", "Ration card", "Birth certificate", "Marriage certificate", "Domicile certificate", "Caste certificate", "Income certificate", "Property documents", "Vehicle RC", "Insurance policies", "Investment papers", "Personal will", "Spouse's will", "Cheque book", "Pass book", "Cards", "Medical records", "Other certificate", "Other")
-    private val twoSided = setOf("Aadhaar", "PAN card", "Driving licence", "Voter ID", "Vehicle RC", "Cards", "Ration card")
+    val kinds = listOf("Aadhaar", "PAN card", "Passport", "Driving licence", "Voter ID", "Ration card", "Birth certificate", "Marriage certificate", "Domicile certificate", "Caste certificate", "Income certificate", "Property documents", "Vehicle RC", "Insurance policies", "Investment papers", "Personal will", "Spouse's will", "Cheque book", "Pass book", "Cards", "Medical records", "Other certificate",
+        "Employee ID", "Death certificate", "Disability certificate", "Health card", "Vaccination certificate", "Rent agreement", "Power of attorney", "Other")
+    private val twoSided = setOf("Aadhaar", "Passport", "Driving licence", "Voter ID", "Vehicle RC", "Cards", "Ration card", "Employee ID", "Health card")
     fun hasTwoSides(kind: String?) = kind in twoSided
 }
 

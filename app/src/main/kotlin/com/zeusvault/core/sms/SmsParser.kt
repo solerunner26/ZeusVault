@@ -93,8 +93,12 @@ object SmsParser {
         ),
     )
 
+    /** Not a money movement yet: reminders, requests, mandates, failed payments, statements. */
+    private val NOT_A_TXN = Regex("(?i)(will be (?:debited|deducted|charged)|is due|due (?:on|by|date)|(?:total|minimum|min\\.?) (?:amount )?due|has requested|requested (?:money|rs|inr|₹)|collect request|payment request|\\b(?:failed|declined|unsuccessful)\\b|e-?mandate|autopay (?:is )?(?:set|registered|created)|standing instruction|statement (?:is |has been )?generated|bill (?:is |has been )?generated|bill (?:of|for) (?:rs|inr|₹).{0,40}(?:due|generated)|pre-?approved|emi (?:is )?due)")
+
     fun isOtpOrNoise(body: String): String? {
         if (OTP.containsMatchIn(body)) return "otp"
+        if (NOT_A_TXN.containsMatchIn(body)) return "not a payment"
         val hasDir = DEBIT_WORDS.containsMatchIn(body) || CREDIT_WORDS.containsMatchIn(body)
         if (PROMO.containsMatchIn(body) && !hasDir) return "promotion"
         if (!AMOUNT.containsMatchIn(body) && !AMOUNT_BARE.containsMatchIn(body)) return "no amount"
@@ -147,7 +151,10 @@ object SmsParser {
             before.contains("bal") || before.contains("limit")
         }.let { cands -> if (pick in cands) pick else cands.firstOrNull() ?: pick }
         val amount = money(txnAmount.groupValues[1]) ?: return ParseResult.Skipped("bad amount")
-        val dir = if (cardPayment) Direction.CREDIT else words.minByOrNull { (w, _) -> kotlin.math.abs(w.range.first - txnAmount.range.first) }?.second
+        val near = words.minByOrNull { (w, _) -> kotlin.math.abs(w.range.first - txnAmount.range.first) }?.second
+        // Money leaving a bank account to pay a credit card bill: a transfer, not new spending.
+        val billDebit = !cardPayment && near == Direction.DEBIT && com.zeusvault.core.domain.MoneyFlow.isBillSms(body)
+        val dir = if (cardPayment) Direction.CREDIT else near
 
         val last4 = ACCOUNT.find(body)?.groupValues?.get(1)
         val upi = UPI_ID.findAll(body).map { it.value }.firstOrNull()
@@ -162,6 +169,7 @@ object SmsParser {
         if (dir == null) {
             return ParseResult.Partial(build(amount, Direction.DEBIT, payeeRaw, bankKey, last4, method, dateMatch, receivedAt, zone, ref, bal, avl, cardPayment, "generic", forceReview = true))
         }
+        if (billDebit) return ParseResult.Ok(build(amount, dir!!, "Credit card bill", bankKey, last4, if (method == Method.CREDIT_CARD) Method.NETBANKING else method, dateMatch, receivedAt, zone, ref, bal, avl, true, "card_bill"))
         val t = build(amount, dir, payeeRaw, bankKey, last4, method, dateMatch, receivedAt, zone, ref, bal, avl, cardPayment, "generic")
         return if (t.needsReview) ParseResult.Partial(t) else ParseResult.Ok(t)
     }
@@ -200,7 +208,7 @@ object SmsParser {
             val received = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(receivedAt), zone)
             if (it == received.toLocalDate()) receivedAt else it.atTime(received.toLocalTime()).atZone(zone).toInstant().toEpochMilli()
         } ?: receivedAt
-        val review = forceReview || category == "Other" || clean.isBlank() || clean == "Unknown"
+        val review = forceReview || (category == "Other" && !cardPayment) || clean.isBlank() || clean == "Unknown"
         return ParsedTxn(amount, dir, payeeRaw, clean.ifBlank { "Unknown" }, payeeKey(clean), category, bankKey, last4, method, date, ts, ref, bal, avl, cardPayment, review, template)
     }
 

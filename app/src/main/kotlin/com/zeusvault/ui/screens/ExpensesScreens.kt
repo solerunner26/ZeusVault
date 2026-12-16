@@ -78,6 +78,7 @@ import com.zeusvault.ui.components.rememberDirty
 import com.zeusvault.ui.components.SwitchRow
 import com.zeusvault.ui.components.Tone
 import com.zeusvault.ui.components.ZIcons
+import com.zeusvault.ui.components.plural
 import com.zeusvault.ui.theme.Clay
 import com.zeusvault.ui.theme.tabular
 import kotlinx.coroutines.launch
@@ -104,6 +105,14 @@ fun ExpensesScreen() {
     var reviewOnly by remember { mutableStateOf(false) }
     var day by remember(ym) { mutableStateOf<Int?>(null) }
     var payee by remember(ym) { mutableStateOf<String?>(null) }
+    var view by remember { mutableStateOf("Overview") }
+    var shownDays by remember(ym, source, category) { mutableStateOf(10) }
+    // Settle credit card bills paid from a bank account, once per new entry.
+    LaunchedEffect(all.size) {
+        val after = s.prefs.get("card_bill_checked")?.toLongOrNull() ?: 0L
+        val upto = s.expenses.settleCardBills(after)
+        if (upto != after) s.prefs.put("card_bill_checked", upto.toString())
+    }
     val list = month
     Box(Modifier.fillMaxSize()) {
         // Pull down: read the last 3 days of bank SMS again, in case the phone missed one while asleep.
@@ -121,8 +130,8 @@ fun ExpensesScreen() {
             val (_, received) = s.expenses.totals(list)
             val review = list.count { it.needsReview }
             val story = com.zeusvault.core.domain.SpendStory.build(ym, list, prev, LocalDate.now())
-            val bySource = s.expenses.bySource(list)
             val byCat = story.categories
+            val accounts = com.zeusvault.core.domain.MoneyFlow.accounts(list)
             item { SpendHero(story, ym == YearMonth.now()) { nav.navigate("budgets") } }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -130,7 +139,7 @@ fun ExpensesScreen() {
                         Text("Received", style = MaterialTheme.typography.titleSmall, color = c.muted)
                         Text(Fmt.money(received).substringBefore('.'), style = MaterialTheme.typography.headlineSmall.tabular, color = c.text)
                     }
-                    ClayCard(Modifier.weight(1f).height(92.dp), tone = Tone.PEACH, onClick = { reviewOnly = !reviewOnly }) {
+                    ClayCard(Modifier.weight(1f).height(92.dp), tone = Tone.PEACH, onClick = { reviewOnly = !reviewOnly; if (reviewOnly) view = "All spends" }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconBlob(ZIcons.Warning, peach = true, size = 30.dp, iconSize = 15.dp); Spacer(Modifier.width(8.dp))
                             Text("$review", style = MaterialTheme.typography.headlineSmall, color = c.text)
@@ -139,85 +148,131 @@ fun ExpensesScreen() {
                     }
                 }
             }
-            if (story.insights.isNotEmpty()) item { SpendInsights(story) }
-            if (story.spent.signum() > 0) {
-                item { SpendCalendar(story, LocalDate.now(), day) { day = it } }
-                item { CategoryTiles(story, category) { picked -> category = if (category == picked) "All" else picked } }
-                item { MethodsBar(story) }
-                if (story.payees.size >= 2) item { TopPayees(story) { picked -> payee = if (payee == picked) null else picked } }
+            val settled = list.filter { it.isTransfer && it.direction == "DEBIT" && it.method != "CASH" }.sumOf { it.amountPaise }.fromPaise()
+            if (settled.signum() > 0) item {
+                Text("Card bills and transfers of ${Fmt.money(settled).substringBefore(".00")} are left out, so nothing is counted twice.", style = MaterialTheme.typography.bodySmall, color = c.muted)
             }
-            item {
-                val wallet = s.expenses.cashWallet(all)
-                ClayCard(Modifier.fillMaxWidth().testTag("cash_wallet"), tone = Tone.PEACH) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconBlob(ZIcons.Rupee, peach = true, size = 40.dp, iconSize = 20.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Cash in hand", style = MaterialTheme.typography.titleSmall, color = c.peachInk)
-                            Text(Fmt.money(wallet.inHand).substringBefore(".00"), style = MaterialTheme.typography.headlineSmall.tabular, color = c.text)
+            item { Box(Modifier.testTag("expense_view")) { ChipRow(listOf("Overview", "Accounts", "All spends"), view) { view = it } } }
+            when (view) {
+                "Overview" -> {
+                    if (story.insights.isNotEmpty()) item { SpendInsights(story) }
+                    if (story.spent.signum() > 0) {
+                        item { CategoryTiles(story, category) { picked -> category = picked; view = "All spends" } }
+                        item { SpendCalendar(story, LocalDate.now(), day) { day = it; if (it != null) view = "All spends" } }
+                        item { MethodsBar(story) }
+                        if (story.payees.size >= 2) item { TopPayees(story) { picked -> payee = picked; view = "All spends" } }
+                    }
+                    item {
+                        val wallet = s.expenses.cashWallet(all)
+                        ClayCard(Modifier.fillMaxWidth().testTag("cash_wallet"), tone = Tone.PEACH) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconBlob(ZIcons.Rupee, peach = true, size = 40.dp, iconSize = 20.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Cash in hand", style = MaterialTheme.typography.titleSmall, color = c.peachInk)
+                                    Text(Fmt.money(wallet.inHand).substringBefore(".00"), style = MaterialTheme.typography.headlineSmall.tabular, color = c.text)
+                                }
+                            }
+                            Text("Withdrawn ${Fmt.money(wallet.withdrawn).substringBefore(".00")} · received ${Fmt.money(wallet.received).substringBefore(".00")} · spent ${Fmt.money(wallet.spent).substringBefore(".00")}", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("+ Cash spend", peach = true, onClick = { nav.navigate("expense/0?mode=cash") })
+                                Pill("+ Cash received", onClick = { nav.navigate("expense/0?mode=cash_in") })
+                            }
                         }
                     }
-                    Text("Withdrawn ${Fmt.money(wallet.withdrawn).substringBefore(".00")} · received ${Fmt.money(wallet.received).substringBefore(".00")} · spent ${Fmt.money(wallet.spent).substringBefore(".00")}", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("+ Cash spend", peach = true, onClick = { nav.navigate("expense/0?mode=cash") })
-                        Pill("+ Cash received", onClick = { nav.navigate("expense/0?mode=cash_in") })
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Budgets", onClick = { nav.navigate("budgets") })
-                    Pill("Payee rules", onClick = { nav.navigate("expense_rules") })
-                    Pill("SMS and import", onClick = { nav.navigate("sms") })
-                }
-            }
-            val suggestions = Subscriptions.detect(all, records.filter { it.type.id == "subscription" }.map { (it["service"] ?: "").lowercase().replace(" ", "") }.toSet())
-            if (suggestions.isNotEmpty()) item {
-                ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
-                    Text("Looks like a subscription", style = MaterialTheme.typography.titleMedium, color = c.text)
-                    suggestions.take(3).forEach { sg ->
-                        RecordRow(sg.payee, "${Fmt.money(sg.amountPaise.fromPaise())} ${sg.cycle.lowercase()} · seen ${sg.count} times", brand = sg.payee, onClick = {
-                            nav.navigate("edit/subscription/0?prefill=" + com.zeusvault.ui.NavArgs.prefill(mapOf("service" to sg.payee, "amount" to sg.amountPaise.fromPaise().toPlainString(), "cycle" to sg.cycle, "status" to "Active")))
-                        })
-                    }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChipRow(listOf("All") + bySource.map { it.label }, source) { source = it }
-                    ChipRow(listOf("All") + byCat.map { it.name }, category) { category = it }
-                }
-            }
-            val shown = list.filter {
-                (source == "All" || it.sourceLabel() == source) && (category == "All" || it.category == category) && (!reviewOnly || it.needsReview) &&
-                    (day == null || it.timestamp.toLocalDate().dayOfMonth == day) && (payee == null || it.payee.trim() == payee)
-            }
-            if (day != null || payee != null) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    day?.let { d -> Pill("Day $d  ✕", selected = true, onClick = { day = null }) }
-                    payee?.let { p -> Pill("$p  ✕", selected = true, onClick = { payee = null }) }
-                }
-            }
-            if (source != "All") item {
-                Text("$source: ${Fmt.money(shown.filter { it.direction == "DEBIT" && !it.isTransfer }.sumOf { it.amountPaise }.fromPaise())} this month", style = MaterialTheme.typography.titleMedium, color = c.violet5)
-            }
-            if (shown.isEmpty()) item { EmptyState(ZIcons.Rupee, "No expenses here", "Turn on SMS in SMS and import, or add a cash spend.", "Add an expense") { nav.navigate("expense/0") } }
-            shown.groupBy { it.timestamp.toLocalDate() }.forEach { (day, items) ->
-                item { SectionHeader(if (day == LocalDate.now()) "Today" else Fmt.full(day)) }
-                item {
-                    ClayCard(Modifier.fillMaxWidth()) {
-                        items.forEachIndexed { i, e ->
-                            if (i > 0) Divider()
-                            RecordRow(
-                                e.payee, listOfNotNull(e.category, e.sourceLabel(), if (e.isTransfer) "transfer" else null).joinToString(" · "),
-                                brand = e.bankKey ?: e.payee, trailing = (if (e.direction == "CREDIT") "+" else "") + Fmt.money(e.amountPaise.fromPaise()).substringBefore(".00"),
-                                chip = if (e.needsReview) "Review" else null, onClick = { nav.navigate("expense/${e.id}") },
-                            )
+                    val suggestions = Subscriptions.detect(all, records.filter { it.type.id == "subscription" }.map { (it["service"] ?: "").lowercase().replace(" ", "") }.toSet())
+                    if (suggestions.isNotEmpty()) item {
+                        ClayCard(Modifier.fillMaxWidth(), tone = Tone.VIOLET_TINT) {
+                            Text("Looks like a subscription", style = MaterialTheme.typography.titleMedium, color = c.text)
+                            suggestions.take(3).forEach { sg ->
+                                RecordRow(sg.payee, "${Fmt.money(sg.amountPaise.fromPaise())} ${sg.cycle.lowercase()} · seen ${sg.count} times", brand = sg.payee, onClick = {
+                                    nav.navigate("edit/subscription/0?prefill=" + com.zeusvault.ui.NavArgs.prefill(mapOf("service" to sg.payee, "amount" to sg.amountPaise.fromPaise().toPlainString(), "cycle" to sg.cycle, "status" to "Active")))
+                                })
+                            }
                         }
                     }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("Budgets", onClick = { nav.navigate("budgets") })
+                            Pill("Payee rules", onClick = { nav.navigate("expense_rules") })
+                            Pill("SMS and import", onClick = { nav.navigate("sms") })
+                        }
+                    }
+                }
+                "Accounts" -> {
+                    if (accounts.isEmpty()) item { EmptyState(ZIcons.Bank, "No spends this month", "Spends from your cards, bank accounts and cash show here, one card each.", "Add an expense") { nav.navigate("expense/0") } }
+                    accounts.forEach { a -> item { AccountCard(a) { source = a.key; view = "All spends" } } }
+                }
+                else -> {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChipRow(listOf("All accounts") + accounts.map { it.label }, accounts.firstOrNull { it.key == source }?.label ?: "All accounts") { sel ->
+                                source = accounts.firstOrNull { it.label == sel }?.key ?: "All"
+                            }
+                            ChipRow(listOf("All") + byCat.map { it.name }, category) { category = it }
+                        }
+                    }
+                    val shown = list.filter {
+                        (source == "All" || com.zeusvault.core.domain.MoneyFlow.keyOf(it) == source) && (category == "All" || it.category == category) && (!reviewOnly || it.needsReview) &&
+                            (day == null || it.timestamp.toLocalDate().dayOfMonth == day) && (payee == null || it.payee.trim() == payee)
+                    }
+                    if (day != null || payee != null || reviewOnly) item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            day?.let { d -> Pill("Day $d  ✕", selected = true, onClick = { day = null }) }
+                            payee?.let { p -> Pill("$p  ✕", selected = true, onClick = { payee = null }) }
+                            if (reviewOnly) Pill("To review  ✕", selected = true, onClick = { reviewOnly = false })
+                        }
+                    }
+                    if (source != "All" || category != "All") item {
+                        Text("${plural(shown.count { it.direction == "DEBIT" && !it.isTransfer }, "spend")}: ${Fmt.money(shown.filter { it.direction == "DEBIT" && !it.isTransfer }.sumOf { it.amountPaise }.fromPaise()).substringBefore(".00")}", style = MaterialTheme.typography.titleMedium, color = c.violet5)
+                    }
+                    if (shown.isEmpty()) item { EmptyState(ZIcons.Rupee, "No expenses here", "Turn on SMS in SMS and import, or add a cash spend.", "Add an expense") { nav.navigate("expense/0") } }
+                    val days = shown.groupBy { it.timestamp.toLocalDate() }.toList()
+                    days.take(shownDays).forEach { (d, items) ->
+                        item { SectionHeader(if (d == LocalDate.now()) "Today" else Fmt.full(d)) }
+                        item {
+                            ClayCard(Modifier.fillMaxWidth()) {
+                                items.forEachIndexed { i, e ->
+                                    if (i > 0) Divider()
+                                    RecordRow(
+                                        e.payee, listOfNotNull(e.category, e.sourceLabel(), if (e.isTransfer) "not counted" else null).joinToString(" · "),
+                                        brand = e.bankKey ?: e.payee, trailing = (if (e.direction == "CREDIT") "+" else "") + Fmt.money(e.amountPaise.fromPaise()).substringBefore(".00"),
+                                        chip = if (e.needsReview) "Review" else null, onClick = { nav.navigate("expense/${e.id}") },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (days.size > shownDays) item { Pill("Show ${minOf(10, days.size - shownDays)} more days", onClick = { shownDays += 10 }) }
                 }
             }
         }
+    }
+}
+
+/** One account's month: spent, how (UPI, card…), top categories, and for a card, the bill paid. */
+@Composable
+private fun AccountCard(a: com.zeusvault.core.domain.MoneyFlow.Account, onOpen: () -> Unit) {
+    val c = Clay.colors
+    ClayCard(Modifier.fillMaxWidth().testTag("account_${a.key}"), tone = if (a.kind == com.zeusvault.core.domain.MoneyFlow.Kind.CARD) Tone.VIOLET_TINT else Tone.PLAIN, onClick = onOpen, clickLabel = "Show ${a.label} spends") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (a.bankKey != null) com.zeusvault.ui.components.BrandTile(a.bankKey, 40.dp)
+            else IconBlob(if (a.kind == com.zeusvault.core.domain.MoneyFlow.Kind.CASH) ZIcons.Rupee else ZIcons.Bank, peach = a.kind == com.zeusvault.core.domain.MoneyFlow.Kind.CASH, size = 40.dp, iconSize = 20.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.label, style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(plural(a.count, "spend"), style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+            Text(Fmt.money(a.spent).substringBefore(".00"), style = MaterialTheme.typography.titleLarge.tabular, color = c.text)
+        }
+        if (a.byMethod.size > 1) Text(a.byMethod.joinToString(" · ") { "${it.first} ${Fmt.money(it.second).substringBefore(".00")}" }, style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 8.dp))
+        if (a.topCategories.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            a.topCategories.forEach { (cat, amt) -> Pill("$cat ${Fmt.money(amt).substringBefore(".00")}") }
+        }
+        if (a.kind == com.zeusvault.core.domain.MoneyFlow.Kind.CARD && a.billPaid.signum() > 0)
+            Text("Bill paid ${Fmt.money(a.billPaid).substringBefore(".00")}, matched to these spends", style = MaterialTheme.typography.bodySmall, color = c.violet5, modifier = Modifier.padding(top = 8.dp))
+        if (a.received.signum() > 0)
+            Text("Received ${Fmt.money(a.received).substringBefore(".00")}", style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

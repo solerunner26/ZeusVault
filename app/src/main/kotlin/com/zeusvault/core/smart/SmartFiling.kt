@@ -32,20 +32,22 @@ object SmartFiling {
     }
 
     /** Fields guessed from a scan of a new document ("newdoc") or certificate ("newcert"). */
-    suspend fun guess(s: Session, kind: String, text: String, records: List<VaultRecord>): Pair<String, Map<String, String>> {
+    suspend fun guess(s: Session, kind: String, text: String, records: List<VaultRecord>, picked: DocCatalog.Entry? = null): Pair<String, Map<String, String>> {
         val people = s.records.peopleOf(records)
         val me = records.firstOrNull { it.type.id == "my_profile" }?.let { People.link(it.id) }
         val person = Smart.personIn(text, people) ?: s.prefs.get("active_profile")?.takeIf { it in people } ?: me
         return if (kind == "newcert") {
-            val level = eduModel(s).predict(text)?.takeIf { it.second >= 0.4 }?.first
+            // The person's pick wins; then the course named on the certificate; then the model.
+            val course = DocCatalog.courseIn(text)
+            val level = picked?.kind?.takeIf { it != "Other" } ?: course?.second ?: eduModel(s).predict(text)?.takeIf { it.second >= 0.4 }?.first
             "certificate" to buildMap {
-                put("title", certificateTitle(text, level))
+                put("title", DocCatalog.titleFor(text, picked))
                 level?.let { put("level", it) }
                 Education.yearIn(text)?.let { put("year", it.toString()) }
                 person?.let { put("person", it) }
             }
         } else {
-            val doc = docModel(s).predict(text)?.takeIf { it.second >= 0.5 }?.first ?: "Other"
+            val doc = picked?.kind?.takeIf { it != "Other" } ?: docModel(s).predict(text)?.takeIf { it.second >= 0.5 }?.first ?: "Other"
             val found = OcrFields.extract(text)
             "document_location" to buildMap {
                 put("document", doc)
@@ -57,8 +59,8 @@ object SmartFiling {
     }
 
     /** A scan saved without a record yet: make the record from what was read, and return its id. */
-    suspend fun fileNew(s: Session, kind: String, text: String): Long {
-        val (type, fields) = guess(s, kind, text, s.records.allOnce())
+    suspend fun fileNew(s: Session, kind: String, text: String, picked: DocCatalog.Entry? = null): Long {
+        val (type, fields) = guess(s, kind, text, s.records.allOnce(), picked)
         return s.records.save(RecordDraft(typeId = type, fields = fields))
     }
 

@@ -206,6 +206,18 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
         .map { (k, v) -> SourceTotal(k.first, k.second, v.sumOf { it.amountPaise }.fromPaise()) }
         .sortedByDescending { it.total }
 
+    /**
+     * Marks bank-side credit card bill payments as transfers, so card spends are not counted twice.
+     * Only entries newer than [afterId] are looked at, so a person's own later change is kept.
+     * Returns the highest id checked.
+     */
+    suspend fun settleCardBills(afterId: Long): Long {
+        val all = dao.allOnce()
+        val ids = com.zeusvault.core.domain.MoneyFlow.billPayments(all).filter { it > afterId }.toSet()
+        all.filter { it.id in ids }.forEach { dao.update(it.copy(isTransfer = true, category = "Transfers", needsReview = false)) }
+        return all.maxOfOrNull { it.id } ?: afterId
+    }
+
     fun totals(list: List<ExpenseEntity>): Pair<BigDecimal, BigDecimal> {
         val real = list.filter { !it.isTransfer }
         return real.filter { it.direction == "DEBIT" }.sumOf { it.amountPaise }.fromPaise() to real.filter { it.direction == "CREDIT" }.sumOf { it.amountPaise }.fromPaise()

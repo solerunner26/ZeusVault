@@ -3,6 +3,8 @@ package com.zeusvault.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -233,7 +235,7 @@ fun ProfileScreen(personId: Long) {
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(photo, name, 72)
+                    PhotoAvatar(photo, name, 72, onCamera = takePhoto, onGallery = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, style = MaterialTheme.typography.titleLarge, color = c.text)
@@ -242,10 +244,6 @@ fun ProfileScreen(personId: Long) {
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Edit details", onClick = { nav.navigate("edit/${who.type.id}/${who.id}") })
-                    Pill("New photo", onClick = takePhoto)
-                    Pill("From gallery", onClick = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Make this the open profile", onClick = { scope.launch(Dispatchers.Main) { s.prefs.put(Profiles.ACTIVE, link); snacks.show("$name's profile is open on Home") } })
                 }
             }
@@ -309,4 +307,30 @@ fun PersonEducationScreen(personId: Long) {
     val people by remember(s) { s.records.people() }.collectAsStateWithLifecycle(emptyMap())
     val files by remember(s) { s.db.attachments().allFlow() }.collectAsStateWithLifecycle(emptyList())
     EducationScreen(records, people, files, only = People.link(personId))
+}
+
+
+/** A profile photo that changes when tapped: a small sheet offers the camera or the gallery. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhotoAvatar(photo: ByteArray?, name: String, size: Int, onCamera: () -> Unit, onGallery: () -> Unit) {
+    val c = Clay.colors
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier.clip(RoundedCornerShape((size * 0.37f).dp)).clickable(onClickLabel = "Change photo", role = Role.Button) { open = true }.testTag("photo_avatar"),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        Avatar(photo, name, size)
+        Box(Modifier.padding(3.dp).size((size * 0.32f).dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.violet5), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Icon(ZIcons.Camera, null, Modifier.size((size * 0.17f).dp), tint = androidx.compose.ui.graphics.Color.White)
+        }
+    }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = c.background) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(if (photo == null) "Add a photo" else "Change photo", style = MaterialTheme.typography.titleLarge, color = c.text)
+            Spacer(Modifier.height(6.dp))
+            RecordRow("Take a photo", "Use the camera", icon = ZIcons.Camera, onClick = { open = false; onCamera() })
+            RecordRow("Choose from gallery", "Pick a photo on this phone", icon = ZIcons.Image, onClick = { open = false; onGallery() })
+        }
+    }
 }

@@ -67,7 +67,14 @@ object Palettes {
         clay(true, Tones(0xFF111418, 0xFF1D222A, 0xFFF0F3F7, 0xFFAEB7C4, 0xFF8A93A1, 0xFF262D37, 0xFF333C49, 0xFF6B7A8F, 0xFFA9B6C7, 0xFFFFFFFF, 0xFF16293A, 0xFF1E3D57, 0xFF3C8AC4, 0xFF7CC4F7, 0xFF7CC4F7, 0xFF6FD3A0)),
     )
 
-    val all = listOf(violetPeach, oceanCoral, forestAmber, rosePlum, midnightGold, graphiteSky)
+    /** Royal blue and mint on white by day, on deep navy by night: the Wallet style's own colours. */
+    val walletBlue = Palette(
+        "wallet", "Wallet Blue & Mint",
+        clay(false, Tones(0xFFF3F5FA, 0xFFFFFFFF, 0xFF0F1530, 0xFF535C78, 0xFF8890A8, 0xFFE9EDFF, 0xFFCCD6FF, 0xFF7F97FF, 0xFF3D5AFE, 0xFF2238C9, 0xFFDDF8F2, 0xFFB2EFE2, 0xFF5CDCC2, 0xFF12A88C, 0xFF0A6F5D, 0xFF1FA971)),
+        clay(true, Tones(0xFF0A0F1E, 0xFF141A2E, 0xFFEEF2FF, 0xFFA0A9C6, 0xFF7A83A2, 0xFF1B2342, 0xFF26315F, 0xFF4862E9, 0xFF7E96FF, 0xFFFFFFFF, 0xFF0E2C28, 0xFF15423B, 0xFF22A88E, 0xFF45E2C2, 0xFF45E2C2, 0xFF4FD69C)),
+    )
+
+    val all = listOf(violetPeach, oceanCoral, forestAmber, rosePlum, midnightGold, graphiteSky, walletBlue)
 
     fun byId(id: String?): Palette = all.firstOrNull { it.id == id } ?: violetPeach
 }

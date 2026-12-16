@@ -148,14 +148,35 @@ fun VaultScreen() {
     )
     val defaultOrder = Category.booklet.drop(1).flatMap { if (it == Category.DOCUMENTS) listOf(it, Category.EDUCATION) else listOf(it) } + listOf(Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT)
     val ordered = VaultOrder.apply(orderPref, defaultOrder)
-    Screen("Vault", list?.let { "${plural(it.size, "record")} in ${Category.booklet.size + 1} sections" } ?: "Opening your vault…", actions = {
-        IconAction(if (reordering) ZIcons.Check else ZIcons.Filter, if (reordering) "Done reordering" else "Reorder sections") { reordering = !reordering }
+    val hiddenPref by remember(s) { s.prefs.observe(VaultOrder.HIDDEN) }.collectAsStateWithLifecycle(null)
+    val nudgePref by remember(s) { s.prefs.observe(VaultOrder.NUDGE) }.collectAsStateWithLifecycle(null)
+    val hidden = VaultOrder.hidden(hiddenPref)
+    // Mediclaim is its own section, shown right after Insurance.
+    val tiles: List<String> = listOf(Category.BANKING.name) + ordered.flatMap { if (it == Category.INSURANCE) listOf(it.name, VaultOrder.MEDICLAIM) else listOf(it.name) }
+    val healthCount = list?.count { it.type.id == "health_insurance" || it.type.id == "health_claim" } ?: 0
+    fun countKey(k: String) = if (k == VaultOrder.MEDICLAIM) healthCount else Category.valueOf(k).let { count(it) }
+    val visible = tiles.filter { it !in hidden }
+    Screen("Vault", list?.let { "${plural(it.size, "record")} in ${visible.size + 1} sections" } ?: "Opening your vault…", actions = {
+        IconAction(if (reordering) ZIcons.Check else ZIcons.Filter, if (reordering) "Done" else "Arrange and hide sections") { reordering = !reordering }
         Spacer(Modifier.width(8.dp))
         IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") }
     }) {
         if (list == null) { item { SkeletonRows() }; return@Screen }
         if (reordering) {
-            item { Text("Move the sections you use most to the top.", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
+            item { Text("Move the sections you use most to the top. Switch off the ones you don't use; their records stay safe and searchable.", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("hide_list")) {
+                    Text("Show in the Vault", style = MaterialTheme.typography.titleMedium, color = c.text)
+                    tiles.forEach { k ->
+                        val title = if (k == VaultOrder.MEDICLAIM) "Mediclaim" else Category.valueOf(k).title
+                        Box(Modifier.testTag("show_$k")) {
+                            SwitchRow(title, plural(countKey(k), "record"), k !in hidden) { on ->
+                                scope.launch(Dispatchers.Main) { s.prefs.put(VaultOrder.HIDDEN, VaultOrder.encodeHidden(if (on) hidden - k else hidden + k)) }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 ClayCard(Modifier.fillMaxWidth().testTag("reorder_list")) {
                     ordered.forEachIndexed { i, cat ->
@@ -174,7 +195,20 @@ fun VaultScreen() {
             item { Pill("Reset to the booklet order", onClick = { scope.launch(Dispatchers.Main) { s.prefs.remove("vault_order") } }) }
             return@Screen
         }
-        item {
+        val unused = VaultOrder.unused(visible.filter { it != Category.BANKING.name }.associateWith { countKey(it) }, list.size, nudgePref, LocalDate.now())
+        if (unused.isNotEmpty()) item {
+            ClayCard(Modifier.fillMaxWidth().testTag("hide_nudge"), tone = Tone.VIOLET_TINT) {
+                Text("Tidy up your Vault", style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text("You haven't used ${unused.joinToString(", ") { if (it == VaultOrder.MEDICLAIM) "Mediclaim" else Category.valueOf(it).title }} yet. Hide them to keep the Vault short. You can show them again from the sections button.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClayButton("Hide them", Modifier.weight(1f).testTag("hide_unused")) { scope.launch(Dispatchers.Main) { s.prefs.put(VaultOrder.HIDDEN, VaultOrder.encodeHidden(hidden + unused)) } }
+                    ClayButton("Not now", Modifier.weight(1f), secondary = true) { scope.launch(Dispatchers.Main) { s.prefs.put(VaultOrder.NUDGE, LocalDate.now().toString()) } }
+                }
+            }
+        }
+        if (Category.BANKING.name in visible) item {
             ClayCard(Modifier.fillMaxWidth().testTag("tile_BANKING"), tone = Tone.HERO, onClick = { nav.navigate("category/BANKING") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBlob(ZIcons.Bank)
@@ -191,10 +225,20 @@ fun VaultScreen() {
                 }
             }
         }
-        ordered.chunked(2).forEach { pair ->
+        visible.filter { it != Category.BANKING.name }.chunked(2).forEach { pair ->
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    pair.forEach { cat ->
+                    pair.forEach { key ->
+                        if (key == VaultOrder.MEDICLAIM) {
+                            ClayCard(Modifier.weight(1f).height(150.dp).testTag("tile_MEDICLAIM"), tone = Tone.VIOLET_TINT, onClick = { nav.navigate("mediclaim") }, clickLabel = "Open Mediclaim") {
+                                IconBlob(ZIcons.Shield, size = 42.dp, iconSize = 21.dp)
+                                Spacer(Modifier.weight(1f))
+                                Text("Mediclaim", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
+                                Text(if (healthCount == 0) "Add your health cover" else plural(healthCount, "record"), style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            }
+                            return@forEach
+                        }
+                        val cat = Category.valueOf(key)
                         ClayCard(Modifier.weight(1f).height(150.dp).testTag("tile_${cat.name}"), tone = if (cat.ordinal % 3 == 1) Tone.PEACH else Tone.PLAIN, onClick = { nav.navigate(routeFor(cat)) }, clickLabel = "Open ${cat.title}") {
                             Row {
                                 IconBlob(iconFor(cat), peach = cat.ordinal % 2 == 1, size = 42.dp, iconSize = 21.dp)
@@ -1113,6 +1157,27 @@ object VaultOrder {
         list.toMutableList().apply { add(to.coerceIn(0, size - 1), removeAt(from)) }
 
     fun encode(list: List<Category>) = list.joinToString(",") { it.name }
+
+    /** Sections switched off in the Vault (category names, or [MEDICLAIM]). */
+    const val HIDDEN = "vault_hidden"
+    /** The day the "hide unused sections" suggestion was last dismissed. */
+    const val NUDGE = "vault_hide_nudge"
+    const val MEDICLAIM = "MEDICLAIM"
+
+    fun hidden(pref: String?): Set<String> = pref?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+    fun encodeHidden(set: Set<String>) = set.sorted().joinToString(",")
+
+    /**
+     * Sections worth suggesting to hide: still empty once the vault is in real use (10 or more records),
+     * at least two of them, and not within 60 days of the person saying "Not now".
+     */
+    fun unused(counts: Map<String, Int>, total: Int, dismissed: String?, today: LocalDate): List<String> {
+        if (total < 10) return emptyList()
+        val last = dismissed?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (last != null && last.plusDays(60).isAfter(today)) return emptyList()
+        val empty = counts.filter { it.value == 0 }.keys.toList()
+        return if (empty.size >= 2) empty else emptyList()
+    }
 }
 
 
