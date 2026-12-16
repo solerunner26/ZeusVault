@@ -213,6 +213,13 @@ fun HomeScreen() {
                 }
             }
         }
+        com.zeusvault.update.UpdateState.latest(context)?.let { v ->
+            item {
+                ClayCard(Modifier.fillMaxWidth().testTag("update_ready"), tone = Tone.VIOLET_TINT, onClick = { nav.navigate("update") }, clickLabel = "Open updates") {
+                    RecordRow("Zeus Vault $v is ready", "Tap to update. Your vault and settings stay.", icon = ZIcons.Refresh, onClick = { nav.navigate("update") })
+                }
+            }
+        }
         if (open.isNotEmpty()) {
             item { SectionHeader("Coming up", open.size.coerceAtMost(5), "All") { nav.navigate("reminders") } }
             item {

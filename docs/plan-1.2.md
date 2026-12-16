@@ -43,5 +43,6 @@ persistence check on the user's Pixel 10 Pro before anything is pushed or releas
 
 ## Status
 - [x] 1.1.1 released (camera crash, import review fixes)
-- [ ] 1.1.2 design review fixes
-- [ ] 1.2.0 features 1 to 9
+- [x] 1.1.2 design review fixes (released 2026-12-16)
+- [x] 1.2.0 features 1 to 9 built and unit-tested
+- [ ] 1.2.0 device suite, release, publish to the public releases repo

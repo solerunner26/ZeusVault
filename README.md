@@ -4,8 +4,9 @@ An offline-first Android app that turns the Family Vault booklet into a locked, 
 your family, insurance, banking, loans, investments, property, contacts and succession details, with
 expenses tracked from bank SMS, reminders for every due date, and a password manager.
 
-Everything stays on the phone, encrypted. No account, no server, no analytics and **no internet
-permission** at all.
+Everything stays on the phone, encrypted. No account, no server, no analytics. The internet is used for
+one thing only: checking a public GitHub repository for a newer Zeus Vault and downloading it, over HTTPS,
+with nothing from the vault sent. That can be switched off in Me > Updates.
 
 ## What's inside
 
@@ -33,8 +34,11 @@ permission** at all.
 - Secret fields (passwords, full card numbers) get a second layer: hybrid encryption (HPKE X25519 / AES-256-GCM).
   Saving needs no fresh auth; reading one back needs a fresh fingerprint or PIN.
 - 5 wrong PINs → 30 s wait, doubling up to 1 hour; optional erase after 15. Auto-lock on leaving and on screen off.
-- FLAG_SECURE on every screen, Android backup off, no internet permission, keyboard learning off,
+- FLAG_SECURE on every screen, Android backup off, keyboard learning off, HTTPS-only networking that trusts
+  only Android's own certificate authorities and talks only to GitHub for updates (no analytics or telemetry),
   notifications without account or card numbers.
+- Updates install only if the APK is Zeus Vault, newer, signed with the same key, and matches GitHub's SHA-256.
+  They replace the app in place; the vault and settings stay.
 - Optional decoy PIN that opens a separate vault with its own key and database.
 - Other apps can't deep-link into an unlocked vault: notification and widget links carry a per-install secret.
 - Rotation, dark mode and font-size changes are handled in place, so nothing typed is lost and no vault

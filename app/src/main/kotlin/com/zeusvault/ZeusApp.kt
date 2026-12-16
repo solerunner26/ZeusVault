@@ -33,6 +33,8 @@ class ZeusApp : Application() {
             }
         })
         container.autoLock.start()
+        // Once a day: is a newer Zeus Vault on GitHub? (Switchable off in Me > Updates.)
+        runCatching { com.zeusvault.update.UpdateWorker.schedule(this) }
         // Lock at once on screen off; refresh widgets when the phone is unlocked or locked.
         val filter = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) }
         registerReceiver(object : BroadcastReceiver() {

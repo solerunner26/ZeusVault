@@ -157,6 +157,7 @@ fun MeScreen() {
                 RecordRow("Notifications and widgets", "Reminder time, amounts, widgets", icon = ZIcons.Bell, onClick = { nav.navigate("settings/notifications") })
                 RecordRow("SMS and import", "Expenses from bank SMS", icon = ZIcons.Mail, onClick = { nav.navigate("sms") })
                 RecordRow("Permissions", "SMS, notifications, background", icon = ZIcons.Check, onClick = { nav.navigate("permissions") })
+                RecordRow("Updates", com.zeusvault.update.UpdateState.latest(app.context)?.let { "Version $it is ready" } ?: "From GitHub, checked daily", icon = ZIcons.Refresh, onClick = { nav.navigate("update") })
                 if (s.slot == Slot.MAIN) RecordRow("Decoy PIN", "A second PIN that opens a separate vault", icon = ZIcons.Key, onClick = { nav.navigate("settings/decoy") })
             }
         }
@@ -167,6 +168,7 @@ fun MeScreen() {
                 val version = remember { runCatching { app.context.packageManager.getPackageInfo(app.context.packageName, 0).versionName }.getOrNull() ?: "" }
                 Text("Version $version · private, on this phone", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Check for updates", onClick = { nav.navigate("update") })
                     Pill("See the intro again", onClick = { nav.navigate("intro") })
                 }
             }
@@ -362,7 +364,7 @@ fun SecurityScreen() {
                 })
             }
         }
-        item { Text("No internet permission, no analytics, no account. Screenshots are blocked and the keyboard is asked not to learn what you type.", style = MaterialTheme.typography.bodySmall, color = c.muted) }
+        item { Text("No analytics, no account. Internet is used only to check GitHub for Zeus Vault updates; nothing from your vault is sent. Screenshots are blocked and the keyboard is asked not to learn what you type.", style = MaterialTheme.typography.bodySmall, color = c.muted) }
     }
     if (confirmBioOff) ConfirmDialog("Turn off fingerprint unlock?", "You'll open Zeus Vault with your PIN only. You can turn it on again here.", "Turn off",
         onConfirm = {

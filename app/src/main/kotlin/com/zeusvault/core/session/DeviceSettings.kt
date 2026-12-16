@@ -42,6 +42,8 @@ data class Settings(
     val extraSenders: Set<String> = emptySet(),
     /** Ask GitHub once a day whether a newer Zeus Vault has been released. */
     val updateChecks: Boolean = true,
+    /** Download and install a new version by itself while the app isn't on screen. */
+    val autoInstallUpdates: Boolean = true,
     /** The first-run permission screen was shown (SMS, notifications, battery). */
     val permissionsAsked: Boolean = false,
 )
@@ -73,6 +75,7 @@ class DeviceSettings(private val context: Context) {
         val senders = stringSetPreferencesKey("extra_senders")
         val lite = booleanPreferencesKey("lite_mode")
         val updates = booleanPreferencesKey("update_checks")
+        val autoInstall = booleanPreferencesKey("auto_install_updates")
         val permsAsked = booleanPreferencesKey("permissions_asked")
         val failures = intPreferencesKey("failures")
         val lockedUntil = longPreferencesKey("locked_until")
@@ -109,6 +112,7 @@ class DeviceSettings(private val context: Context) {
         showcaseSeen = p[K.showcase] ?: false,
         extraSenders = p[K.senders] ?: emptySet(),
         updateChecks = p[K.updates] ?: true,
+        autoInstallUpdates = p[K.autoInstall] ?: true,
         permissionsAsked = p[K.permsAsked] ?: false,
     )
 
@@ -144,6 +148,7 @@ class DeviceSettings(private val context: Context) {
             p[K.senders] = n.extraSenders
             p[K.lite] = n.appearance.lite
             p[K.updates] = n.updateChecks
+            p[K.autoInstall] = n.autoInstallUpdates
             p[K.permsAsked] = n.permissionsAsked
         }
     }

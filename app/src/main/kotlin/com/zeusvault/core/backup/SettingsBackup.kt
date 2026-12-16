@@ -34,6 +34,7 @@ object SettingsBackup {
         .put("includeUpiPins", s.includeUpiPins)
         .put("extraSenders", JSONArray(s.extraSenders.sorted()))
         .put("updateChecks", s.updateChecks)
+        .put("autoInstallUpdates", s.autoInstallUpdates)
         .toString()
 
     /** [current] with the backed-up values laid over it. Unknown or damaged values keep the current one. */
@@ -62,6 +63,7 @@ object SettingsBackup {
             includeUpiPins = j.optBoolean("includeUpiPins", current.includeUpiPins),
             extraSenders = j.optJSONArray("extraSenders")?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet() } ?: current.extraSenders,
             updateChecks = j.optBoolean("updateChecks", current.updateChecks),
+            autoInstallUpdates = j.optBoolean("autoInstallUpdates", current.autoInstallUpdates),
         )
     }
 }
