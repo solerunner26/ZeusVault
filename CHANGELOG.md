@@ -2,7 +2,7 @@
 
 Newest first. Versions match `versionName` in `app/build.gradle.kts` and the GitHub release tags.
 
-## Unreleased
+## 1.5.0-audit.1 (1 Jan 2027, phone test)
 - Open Android’s battery optimisation list for reminder setup. Choose All apps, Zeus Vault, then Don’t optimise.
 - Add a themed launcher icon, keep widget sizes compatible with older phones and reduce redraw work during onboarding.
 - Update AndroidX Core, Activity and Fragment. Require R8 to remove the unused Bouncy Castle EST client.
