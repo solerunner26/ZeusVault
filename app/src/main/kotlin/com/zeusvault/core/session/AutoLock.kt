@@ -26,32 +26,43 @@ class AutoLock(private val app: AppContainer) {
     companion object {
         const val MAX_HANDOFF_MS = 10 * 60_000L
         /** Turning the screen off locks, unless a hand-off (taking a photo, say) began this recently. */
-        const val SCREEN_OFF_GRACE_MS = 2 * 60_000L
+        const val SCREEN_OFF_GRACE_MS = 60_000L
     }
 
     private val idleCheck = object : Runnable {
         override fun run() {
-            if (app.session.value != null && !suspended) {
+            val active = app.session.value != null
+            if (active && !suspended) {
                 val limit = timeoutMs()
-                if (limit > 0 && SystemClock.elapsedRealtime() - lastTouch >= limit) app.lock()
+                if (limit > 0 && SystemClock.elapsedRealtime() - lastTouch >= limit) {
+                    app.lock()
+                    return
+                }
             }
-            handler.postDelayed(this, 5_000)
+            if (active && backgroundAt == null) handler.postDelayed(this, 5_000)
         }
     }
 
     private val backgroundLock = Runnable { if (!suspended) app.lock() }
 
-    private fun timeoutMs(): Long = app.settings.blocking().autoLockSeconds * 1000L
+    private fun timeoutMs(): Long = app.settings.cachedOrDefault().autoLockSeconds * 1000L
 
     fun start() {
         handler.removeCallbacks(idleCheck)
-        handler.postDelayed(idleCheck, 5_000)
+        if (app.session.value != null && backgroundAt == null) handler.postDelayed(idleCheck, 5_000)
     }
 
-    fun touch() { lastTouch = SystemClock.elapsedRealtime() }
+    fun touch() {
+        lastTouch = SystemClock.elapsedRealtime()
+        if (app.session.value != null && backgroundAt == null) {
+            handler.removeCallbacks(idleCheck)
+            handler.postDelayed(idleCheck, 5_000)
+        }
+    }
 
     fun onBackground() {
         backgroundAt = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(idleCheck)
         if (suspended) return
         val t = timeoutMs()
         if (t <= 0) app.lock() else handler.postDelayed(backgroundLock, t)
@@ -59,6 +70,7 @@ class AutoLock(private val app: AppContainer) {
 
     fun onForeground() {
         handler.removeCallbacks(backgroundLock)
+        com.zeusvault.core.crypto.SecureClipboard.clearIfExpired(app.context)
         val at = backgroundAt
         val handedOff = suspended
         if (at != null && !handedOff && SystemClock.elapsedRealtime() - at >= timeoutMs()) app.lock()

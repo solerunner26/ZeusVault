@@ -80,7 +80,7 @@ fun PasswordsScreen() {
     var kind by remember { mutableStateOf("All") }
     val list = records
     Box(Modifier.fillMaxSize()) {
-        Screen("Passwords", "Locked again after ${if (autoLockSecs >= 60) "${autoLockSecs / 60} minute${if (autoLockSecs >= 120) "s" else ""}" else "$autoLockSecs seconds"}", onBack = { nav.popBackStack() }) {
+        Screen("Passwords", "Locked again after ${if (autoLockSecs >= 60) "${autoLockSecs / 60} minute${if (autoLockSecs >= 120) "s" else ""}" else "$autoLockSecs seconds"}", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }) {
             if (list == null) { item { SkeletonRows() }; return@Screen }
             item { ClayField("Search ${list.size} passwords", q, { q = it }, hint = "Names and websites only") }
             val logins = list.filter { it.type.id == "login" }
@@ -195,9 +195,12 @@ fun GeneratorScreen(onUse: ((String) -> Unit)?) {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
-    val gen = remember { PasswordGenerator(app.phrases.wordList) }
+    val words by androidx.compose.runtime.produceState<List<String>>(initialValue = emptyList(), app) {
+        value = kotlinx.coroutines.withContext(Dispatchers.IO) { app.phrases.wordList }
+    }
+    val gen = remember(words) { PasswordGenerator(words.ifEmpty { listOf("vault") }) }
     var o by remember { mutableStateOf(GeneratorOptions()) }
-    var value by remember(o) { mutableStateOf(gen.generate(o)) }
+    var value by remember(o, words.isNotEmpty()) { mutableStateOf(if (o.passphrase && words.isEmpty()) "" else gen.generate(o)) }
     val strength = PasswordStrength.estimate(value)
     Screen("New password", "From a secure random source", onBack = { nav.popBackStack() }) {
         item {
@@ -210,7 +213,10 @@ fun GeneratorScreen(onUse: ((String) -> Unit)?) {
                     Pill("Copy", onClick = { SecureClipboard.copy(context, "zv:password", value); snacks.show("Copied. Clears in 30 s") })
                     Pill("Use it", peach = true, onClick = {
                         if (onUse != null) onUse(value)
-                        else nav.navigate("edit/login/0?prefill=" + com.zeusvault.ui.NavArgs.prefill(mapOf("password" to value)))
+                        else {
+                            app.pendingGeneratedPassword.value = value
+                            nav.navigate("edit/login/0")
+                        }
                     })
                 }
             }
@@ -243,23 +249,34 @@ fun PasswordImportScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val c = Clay.colors
+    val haptics = com.zeusvault.ui.theme.rememberHaptics()
     val scope = com.zeusvault.ui.components.rememberSafeScope()
     var done by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
+        error = null
+        importing = true
         scope.launch(Dispatchers.Main) {
-            val text = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() }.getOrNull()
-            if (text == null) { error = "Could not read that file"; return@launch }
-            val rows = PasswordCsv.parse(text)
-            if (rows.isEmpty()) { error = "No logins found. Export a CSV from Google Password Manager or Apple Passwords."; return@launch }
-            rows.forEach { r ->
-                s.records.save(RecordDraft(typeId = "login", fields = buildMap {
-                    put("name", r.name); r.username?.let { put("username", it) }; r.url?.let { put("website", it) }; put("group", "Other")
-                }, secrets = mapOf("password" to r.password), notes = r.note))
+            try {
+                val text = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                }
+                if (text == null) { haptics(com.zeusvault.ui.theme.Haptic.ERROR); error = "Could not read that file"; return@launch }
+                val rows = kotlinx.coroutines.withContext(Dispatchers.Default) { PasswordCsv.parse(text) }
+                if (rows.isEmpty()) { haptics(com.zeusvault.ui.theme.Haptic.ERROR); error = "No logins found. Export a CSV from Google Password Manager or Apple Passwords."; return@launch }
+                rows.forEach { r ->
+                    s.records.save(RecordDraft(typeId = "login", fields = buildMap {
+                        put("name", r.name); r.username?.let { put("username", it) }; r.url?.let { put("website", it) }; put("group", "Other")
+                    }, secrets = mapOf("password" to r.password), notes = r.note))
+                }
+                app.refreshAll()
+                haptics(com.zeusvault.ui.theme.Haptic.SUCCESS)
+                done = rows.size
+            } finally {
+                importing = false
             }
-            app.refreshAll()
-            done = rows.size
         }
     }
     Screen("Import passwords", "Google Password Manager or Apple Passwords CSV", onBack = { nav.popBackStack() }) {
@@ -268,8 +285,8 @@ fun PasswordImportScreen() {
             return@Screen
         }
         item { Text("The file is read on this phone and never leaves it.", style = MaterialTheme.typography.bodyMedium, color = c.muted) }
-        error?.let { item { Text(it, color = c.peachInk) } }
-        item { ClayButton("Choose CSV file", Modifier.fillMaxWidth()) { pick.launch(arrayOf("text/*", "text/csv", "*/*")) } }
+        error?.let { msg -> item { com.zeusvault.ui.components.ErrorState("Import failed", msg, retryLabel = "Choose another CSV") { pick.launch(arrayOf("text/*", "text/csv", "*/*")) } } }
+        item { ClayButton(if (importing) "Importing…" else "Choose CSV file", Modifier.fillMaxWidth(), busy = importing) { pick.launch(arrayOf("text/*", "text/csv", "*/*")) } }
     }
 }
 
@@ -292,9 +309,32 @@ object PasswordCsv {
         return out
     }
 
+    private fun splitRecords(text: String): List<String> {
+        val records = mutableListOf<String>()
+        val sb = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch == '"' && inQuotes && i + 1 < text.length && text[i + 1] == '"' -> { sb.append("\"\""); i++ }
+                ch == '"' -> { inQuotes = !inQuotes; sb.append(ch) }
+                (ch == '\n' || ch == '\r') && !inQuotes -> {
+                    if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                    if (sb.isNotBlank()) records += sb.toString()
+                    sb.clear()
+                }
+                else -> sb.append(ch)
+            }
+            i++
+        }
+        if (sb.isNotBlank()) records += sb.toString()
+        return records
+    }
+
     /** Google: name,url,username,password,note. Apple: Title,URL,Username,Password,Notes,OTPAuth. */
     fun parse(text: String): List<CsvLogin> {
-        val lines = text.lines().filter { it.isNotBlank() }
+        val lines = splitRecords(text)
         if (lines.isEmpty()) return emptyList()
         val h = split(lines.first()).map { it.trim().lowercase() }
         val iName = h.indexOfFirst { it == "name" || it == "title" }

@@ -75,6 +75,7 @@ import java.time.ZoneId
 
 @Composable
 fun ListsScreen() {
+    val app = LocalApp.current
     val snacks = LocalSnacks.current
     val s = LocalSession.current
     val nav = LocalNav.current
@@ -86,7 +87,7 @@ fun ListsScreen() {
     var newItem by remember { mutableStateOf("") }
     val w = wishes
     Box(Modifier.fillMaxSize()) {
-        Screen("Wishlist", "Paste a link, type a name, or share from a shopping app", onBack = { nav.popBackStack() }) {
+        Screen("Wishlist", "Paste a link, type a name, or share from a shopping app", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }) {
             item { ChipRow(listOf("Wishlist ${w?.count { it.status == "WAITING" } ?: 0}", "Shopping list ${shop.count { !it.done }}"), if (tab == "Wishlist") "Wishlist ${w?.count { it.status == "WAITING" } ?: 0}" else "Shopping list ${shop.count { !it.done }}") { tab = it.substringBeforeLast(' ') } }
             if (tab == "Wishlist") {
                 if (w == null) { item { SkeletonRows() }; return@Screen }
@@ -199,7 +200,14 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
                     WishPhoto(photoId) { photoId = it }
                     ClayField("Name *", name, { name = it }, hint = "Soundbar", testTag = "wish_name")
                     links.forEach { l -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l, Modifier.weight(1f).clickableNoRipple("Open in store") { app.autoLock.suspended = true; runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l))) } }, color = c.violet5, maxLines = 1)
+                        Text(l, Modifier.weight(1f).clickableNoRipple("Open in store") {
+                            val parsed = runCatching { Uri.parse(l.trim()) }.getOrNull()
+                            val scheme = parsed?.scheme?.lowercase()
+                            if (parsed != null && (scheme == "https" || scheme == "http")) {
+                                app.autoLock.suspended = true
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, parsed)) }
+                            }
+                        }, color = c.violet5, maxLines = 1)
                         IconAction(ZIcons.Trash, "Remove link") { links.remove(l) }
                     } }
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -280,6 +288,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
 
 @Composable
 fun SubscriptionsScreen() {
+    val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
@@ -288,7 +297,7 @@ fun SubscriptionsScreen() {
     val list = records
     val today = remember { LocalDate.now() }
     Box(Modifier.fillMaxSize()) {
-        Screen("Subscriptions", "What you pay for, and what it really costs", onBack = { nav.popBackStack() }) {
+        Screen("Subscriptions", "What you pay for, and what it really costs", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }) {
             if (list == null) { item { SkeletonRows() }; return@Screen }
             val sum = Subscriptions.summary(list, today)
             item {
@@ -337,13 +346,14 @@ fun SubscriptionsScreen() {
 
 @Composable
 fun MoneyLentScreen() {
+    val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
     val records by remember(s) { s.records.all() }.collectAsStateWithLifecycle(null)
     val today = remember { LocalDate.now() }
     Box(Modifier.fillMaxSize()) {
-        Screen("Money lent", "Who owes you, and what you owe", onBack = { nav.popBackStack() }) {
+        Screen("Money lent", "Who owes you, and what you owe", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }) {
             val all = records ?: run { item { SkeletonRows() }; return@Screen }
             val people = s.records.peopleOf(all)
             val list = all.filter { it.type.id == "money_lent" }
@@ -395,7 +405,20 @@ private fun WishPhoto(attachmentId: Long?, onChange: (Long?) -> Unit) {
     val scope = com.zeusvault.ui.components.rememberSafeScope()
     var bmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(attachmentId) {
-        bmp = attachmentId?.let { id -> s.db.attachments().get(id)?.let { a -> runCatching { s.files.read(a.fileName).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() } }
+        bmp = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            attachmentId?.let { id ->
+                s.db.attachments().get(id)?.let { a ->
+                    runCatching {
+                        val bytes = s.files.read(a.fileName)
+                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    }.getOrNull()
+                }
+            }
+        }
     }
     fun save(b: android.graphics.Bitmap) = scope.launch(Dispatchers.Main) {
         val name = s.files.newName()

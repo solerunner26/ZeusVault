@@ -108,7 +108,7 @@ class Busy(private val scope: CoroutineScope, private val snacks: Snacks, privat
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                android.util.Log.w("ZeusVault", "Action failed", t)
+                android.util.Log.w("ZeusVault", "Action failed: ${t.javaClass.simpleName}")
                 haptics(com.zeusvault.ui.theme.Haptic.ERROR)
                 snacks.error(failure) { run(failure, block) }
             } finally {
@@ -130,7 +130,7 @@ fun rememberSafeScope(): CoroutineScope {
     val haptics = com.zeusvault.ui.theme.rememberHaptics()
     return androidx.compose.runtime.remember(base, snacks) {
         val handler = kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
-            android.util.Log.w("ZeusVault", "Action failed", t)
+            android.util.Log.w("ZeusVault", "Action failed: ${t.javaClass.simpleName}")
             haptics(com.zeusvault.ui.theme.Haptic.ERROR)
             snacks.error("Something went wrong. Please try again.")
         }

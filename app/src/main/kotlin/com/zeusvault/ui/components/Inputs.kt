@@ -210,7 +210,8 @@ fun ProgressCard(title: String, done: Int, total: Int, note: String? = null, onC
     ClayCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.weight(1f))
-            Text(if (total > 0) "$done of $total" else "Working…", style = MaterialTheme.typography.labelMedium, color = c.violet5)
+            val pct = if (total > 0) (done.toLong() * 100L / total.toLong()).coerceIn(0L, 100L) else null
+            Text(if (pct != null) "$pct% · $done of $total" else "Working…", style = MaterialTheme.typography.labelMedium, color = c.violet5)
         }
         Spacer(Modifier.padding(4.dp))
         ProgressTrack(if (total > 0) done / total.toFloat() else 0f)

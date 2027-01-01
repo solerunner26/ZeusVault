@@ -30,7 +30,9 @@ object EdgeDetector {
         val step = maxOf(1, width / 120)
         val w = width / step
         val h = height / step
-        if (w < 8 || h < 8) return null
+        if (w < 8 || h < 8 || rowStride <= 0) return null
+        val maxIdx = ((h - 1) * step) * rowStride + (w - 1) * step
+        if (maxIdx >= y.size) return null
         val lum = IntArray(w * h)
         for (j in 0 until h) for (i in 0 until w) lum[j * w + i] = y[(j * step) * rowStride + i * step].toInt() and 0xFF
         val mag = IntArray(w * h)
@@ -74,12 +76,12 @@ object ImageOps {
     /** Crop and perspective fix: maps the quad to a flat rectangle. */
     fun warp(src: Bitmap, q: Quad): Bitmap {
         val pts = q.points().map { PointF(it.x * src.width, it.y * src.height) }
-        val outW = ((hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2).toInt().coerceAtLeast(16)
-        val outH = ((hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2).toInt().coerceAtLeast(16)
+        val outW = ((hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) + hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2).toInt().coerceIn(16, 4096)
+        val outH = ((hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y) + hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y)) / 2).toInt().coerceIn(16, 4096)
         val m = Matrix()
         val s = floatArrayOf(pts[0].x, pts[0].y, pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y)
         val d = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
-        m.setPolyToPoly(s, 0, d, 0, 4)
+        if (!m.setPolyToPoly(s, 0, d, 0, 4)) return src
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
         return out
@@ -108,9 +110,14 @@ object ImageOps {
     }
 
     fun jpeg(b: Bitmap, quality: Int = 88, maxSide: Int = 2200): ByteArray {
-        val scale = minOf(1f, maxSide / maxOf(b.width, b.height).toFloat())
-        val s = if (scale < 1f) Bitmap.createScaledBitmap(b, (b.width * scale).toInt(), (b.height * scale).toInt(), true) else b
-        return ByteArrayOutputStream().use { s.compress(Bitmap.CompressFormat.JPEG, quality, it); it.toByteArray() }
+        val longest = maxOf(b.width, b.height)
+        val scale = if (longest <= 0 || maxSide <= 0) 1f else minOf(1f, maxSide / longest.toFloat())
+        val s = if (scale < 1f) Bitmap.createScaledBitmap(b, maxOf(1, (b.width * scale).toInt()), maxOf(1, (b.height * scale).toInt()), true) else b
+        return try {
+            ByteArrayOutputStream().use { s.compress(Bitmap.CompressFormat.JPEG, quality, it); it.toByteArray() }
+        } finally {
+            if (s !== b) s.recycle()
+        }
     }
 }
 

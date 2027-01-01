@@ -13,7 +13,9 @@ import com.zeusvault.core.sms.Direction
 import com.zeusvault.core.sms.Method
 import com.zeusvault.core.sms.ParsedTxn
 import com.zeusvault.core.sms.SmsParser
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -115,6 +117,7 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
     }
 
     suspend fun addManual(amount: BigDecimal, payee: String, category: String, method: String, date: LocalDate, note: String?, direction: String = "DEBIT", accountId: Long? = null): Long {
+        require(amount.signum() > 0) { "Amount must be greater than zero" }
         val clean = SmsParser.cleanPayee(payee).ifBlank { payee }
         val e = ExpenseEntity(
             amountPaise = amount.toPaise(), direction = direction, payee = clean, payeeKey = SmsParser.payeeKey(clean), category = category,
@@ -147,13 +150,20 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
                 isTransfer = if (transferChanged) e.isTransfer else prev?.isTransfer ?: false,
             )
             db.payeeRules().put(rule)
-            applyRule(rule)
+            applyRule(rule, overrideTransfer = transferChanged || prev?.isTransfer == true)
         }
     }
 
-    suspend fun applyRule(rule: PayeeRuleEntity) {
+    suspend fun applyRule(rule: PayeeRuleEntity, overrideTransfer: Boolean = true) {
         dao.byPayee(rule.payeeKey).forEach { x ->
-            dao.update(x.copy(category = rule.category ?: x.category, payee = rule.displayName ?: x.payee, isTransfer = rule.isTransfer, needsReview = false))
+            val updated = x.copy(
+                category = rule.category ?: x.category,
+                payee = rule.displayName ?: x.payee,
+                isTransfer = if (overrideTransfer) rule.isTransfer else x.isTransfer,
+                needsReview = false,
+            )
+            dao.update(updated)
+            RecordsRepo.indexExpense(db, updated)
         }
     }
 
@@ -161,12 +171,15 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
 
     /** Split one entry into several categories; the parts replace the original. */
     suspend fun split(e: ExpenseEntity, parts: List<Pair<BigDecimal, String>>) {
+        require(parts.isNotEmpty() && parts.all { it.first.signum() > 0 }) { "Each part must be greater than zero" }
         require(parts.sumOf { it.first.toPaise() } == e.amountPaise) { "Parts must add up to the amount" }
-        dao.delete(e.id)
-        db.search().remove("e:${e.id}")
-        parts.forEach { (amt, cat) ->
-            val n = e.copy(id = 0, amountPaise = amt.toPaise(), category = cat, splitParentId = e.id, needsReview = false)
-            RecordsRepo.indexExpense(db, n.copy(id = dao.insert(n)))
+        db.withTransaction {
+            dao.delete(e.id)
+            db.search().remove("e:${e.id}")
+            parts.forEach { (amt, cat) ->
+                val n = e.copy(id = 0, amountPaise = amt.toPaise(), category = cat, splitParentId = e.id, needsReview = false)
+                RecordsRepo.indexExpense(db, n.copy(id = dao.insert(n)))
+            }
         }
     }
 
@@ -227,9 +240,12 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
     suspend fun importCsv(text: String, records: List<VaultRecord>): Int {
         val lines = text.lines().filter { it.isNotBlank() }
         if (lines.size < 2) return 0
-        val header = csvSplit(lines.first()).map { it.lowercase() }
-        fun col(vararg names: String) = header.indexOfFirst { h -> names.any { h.contains(it) } }
+        val header = csvSplit(lines.first()).map { it.trim().lowercase() }
+        fun col(vararg names: String) = header.indexOfFirst { h ->
+            names.any { name -> Regex("\\b${Regex.escape(name)}\\b").containsMatchIn(h) }
+        }
         val iDate = col("date"); val iDesc = col("description", "narration", "particulars", "remarks", "details")
+        if (iDate < 0) return 0
         val iDebit = col("debit", "withdrawal", "dr"); val iCredit = col("credit", "deposit", "cr"); val iAmount = col("amount")
         var n = 0
         for (line in lines.drop(1)) {
@@ -258,12 +274,16 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         var q = false
-        for (ch in line) {
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
             when {
+                ch == '"' && q && i + 1 < line.length && line[i + 1] == '"' -> { sb.append('"'); i++ }
                 ch == '"' -> q = !q
                 ch == ',' && !q -> { out += sb.toString(); sb.clear() }
                 else -> sb.append(ch)
             }
+            i++
         }
         out += sb.toString()
         return out
@@ -273,20 +293,27 @@ class ExpensesRepo(private val db: VaultDatabase, private val clock: () -> Long 
 class RemindersRepo(private val db: VaultDatabase, private val records: RecordsRepo, private val clock: () -> Long = System::currentTimeMillis) {
     private val dao = db.reminders()
 
+    @Volatile private var leadCache: Map<String, Int> = emptyMap()
+    private val leadFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private fun leadOverrides() = leadCache
+    suspend fun loadLeadOverrides() {
+        val loaded = db.kv().withPrefix("lead:").associate { it.key.removePrefix("lead:") to (it.value.toIntOrNull() ?: 7) }
+        leadCache = loaded
+        leadFlow.value = loaded
+    }
+
     fun dues(today: LocalDate): Flow<List<DueItem>> =
-        combine(records.all(), dao.custom(), db.attachments().withExpiry(), db.lists().wishes(), dao.states()) { r, c, a, w, s ->
-            DueEngine.compute(r, c, a, w, s, today, clock(), leadOverrides = leadOverrides())
+        combine(
+            combine(records.all(), dao.custom(), db.attachments().withExpiry()) { r, c, a -> Triple(r, c, a) },
+            combine(db.lists().wishes(), dao.states(), leadFlow) { w, s, leads -> Triple(w, s, leads) },
+        ) { (r, c, a), (w, s, leads) ->
+            DueEngine.compute(r, c, a, w, s, today, clock(), leadOverrides = leads)
         }
 
     suspend fun duesOnce(today: LocalDate): List<DueItem> = DueEngine.compute(
         records.allOnce(), dao.customOnce(), db.attachments().all().filter { it.expiry != null }, db.lists().wishes().first(), dao.statesOnce(), today, clock(), leadOverrides = leadOverrides(),
     )
 
-    private var leadCache: Map<String, Int> = emptyMap()
-    private fun leadOverrides() = leadCache
-    suspend fun loadLeadOverrides() {
-        leadCache = db.kv().withPrefix("lead:").associate { it.key.removePrefix("lead:") to (it.value.toIntOrNull() ?: 7) }
-    }
     suspend fun setLead(ruleKey: String, days: Int) {
         db.kv().put(KvEntity("lead:$ruleKey", days.toString()))
         loadLeadOverrides()

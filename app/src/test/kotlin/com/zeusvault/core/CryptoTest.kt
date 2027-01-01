@@ -27,6 +27,27 @@ import java.io.File
 class CryptoTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun failedRestoreKeepsOriginalAttachmentsAndRemovesNewKeys() {
+        val live = tmp.newFolder("attachments")
+        val old = File(tmp.root, "old")
+        val keys = File(tmp.root, "keys")
+        File(live, "record").writeText("original")
+        val failure = runCatching {
+            com.zeusvault.core.backup.BackupOps.replacing(live, old) {
+                live.mkdir()
+                File(live, "record").writeText("replacement")
+                com.zeusvault.core.backup.BackupOps.replacing(keys, File(tmp.root, "oldKeys")) {
+                    keys.writeText("new")
+                    error("settings failed")
+                }
+            }
+        }.exceptionOrNull()
+        assertEquals("settings failed", failure?.message)
+        assertEquals("original", File(live, "record").readText())
+        assertFalse(old.exists())
+        assertFalse(keys.exists())
+    }
+
     private val words: List<String> by lazy {
         val f = listOf(File("src/main/assets/bip39_english.txt"), File("app/src/main/assets/bip39_english.txt")).first { it.exists() }
         f.readLines().map { it.trim() }.filter { it.isNotEmpty() }

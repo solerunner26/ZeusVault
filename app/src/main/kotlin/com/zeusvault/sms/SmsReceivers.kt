@@ -23,9 +23,10 @@ import kotlinx.coroutines.launch
 object SmsIntake {
     /** Sender IDs the user added for banks missing from the bundled list ("AD-MYBANK" is stored as "MYBANK"). */
     fun core(sender: String): String = sender.uppercase().split('-').let { if (it.size >= 2 && it[0].length == 2) it[1] else it[0] }
-    fun isExtra(app: AppContainer, sender: String) = core(sender) in app.settings.blocking().extraSenders
+    fun isExtra(app: AppContainer, sender: String) = core(sender) in app.settings.cachedOrDefault().extraSenders
 
     /** Messages that fail to parse are counted, never stored. */
+    @Synchronized
     fun countMiss(context: Context) {
         val p = context.getSharedPreferences("sms_stats", Context.MODE_PRIVATE)
         p.edit().putInt("missed", p.getInt("missed", 0) + 1).apply()
@@ -60,7 +61,7 @@ class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val app = (context.applicationContext as ZeusApp).container
-        if (!app.isSetUp || !app.settings.blocking().smsEnabled) return
+        if (!app.isSetUp || !app.settings.cachedOrDefault().smsEnabled) return
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         // Multi-part messages arrive as several PDUs from one sender.
         val bySender = messages.groupBy { it.originatingAddress ?: "" }
@@ -85,20 +86,28 @@ object SmsImporter {
     suspend fun import(app: AppContainer, days: Int = 90, onProgress: (Progress) -> Unit): Int {
         val since = System.currentTimeMillis() - days * 86_400_000L
         val rows = mutableListOf<Triple<String, String, Long>>()
-        app.context.contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
-            "${Telephony.Sms.DATE} >= ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} ASC",
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val addr = c.getString(0) ?: continue
-                if (Brands.bySender(addr) == null && !SmsIntake.isExtra(app, addr)) continue
-                rows += Triple(addr, c.getString(1) ?: "", c.getLong(2))
+        try {
+            app.context.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.DATE} >= ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} ASC",
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val addr = c.getString(0) ?: continue
+                    if (Brands.bySender(addr) == null && !SmsIntake.isExtra(app, addr)) continue
+                    rows += Triple(addr, c.getString(1) ?: "", c.getLong(2))
+                }
             }
+        } catch (_: SecurityException) {
+            com.zeusvault.core.session.Notifier.cancel(app.context, com.zeusvault.core.session.Notifier.ID_IMPORT)
+            return 0
         }
         var saved = 0
         rows.forEachIndexed { i, (a, b, t) ->
-            val s = app.session.value ?: return saved
+            val s = app.session.value ?: run {
+                com.zeusvault.core.session.Notifier.cancel(app.context, com.zeusvault.core.session.Notifier.ID_IMPORT)
+                return saved
+            }
             val r = SmsParser.parse(a, b, t, allowAnySender = SmsIntake.isExtra(app, a))
             val txn = (r as? ParseResult.Ok)?.txn ?: (r as? ParseResult.Partial)?.txn
             if (txn != null && app.ingest(s, txn, "SMS") is com.zeusvault.core.data.ExpensesRepo.IngestResult.Saved) saved++
@@ -128,7 +137,7 @@ class BankNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val tag = packages[sbn.packageName] ?: return
         val app = (applicationContext as ZeusApp).container
-        if (!app.isSetUp || !app.settings.blocking().notificationListenerEnabled) return
+        if (!app.isSetUp || !app.settings.cachedOrDefault().notificationListenerEnabled) return
         val extras = sbn.notification.extras
         val text = listOfNotNull(
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),

@@ -129,8 +129,8 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
-        <!-- ML Kit ships Google's usage-telemetry uploader. Zeus Vault has no internet, so it could never
-             send, but it would still queue events and schedule retry jobs. With no backend it does nothing. -->
+        <!-- ML Kit ships Google's usage-telemetry uploader. Remove the backend so no telemetry is sent
+             (network access is used only for optional GitHub update checks). -->
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
             tools:node="merge">

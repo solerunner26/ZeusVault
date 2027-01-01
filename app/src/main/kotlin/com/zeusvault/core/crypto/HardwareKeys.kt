@@ -17,6 +17,12 @@ import javax.crypto.spec.GCMParameterSpec
  * Everything that must live in Android's hardware keystore. Kept behind an interface so the
  * key logic is unit-tested on the JVM with [SoftwareHardwareKeys].
  */
+sealed class BioCipherResult {
+    data class Ready(val cipher: Cipher) : BioCipherResult()
+    data object Invalidated : BioCipherResult()
+    data object Unavailable : BioCipherResult()
+}
+
 interface HardwareKeys {
     /** Mixes a non-exportable Keystore secret into a PIN-derived key, so guessing must go through the app. */
     fun pepper(slot: String, input: ByteArray): ByteArray
@@ -28,6 +34,10 @@ interface HardwareKeys {
 
     /** Cipher to unwrap; null when the key was invalidated (new fingerprint enrolled). */
     fun bioDecryptCipher(alias: String, iv: ByteArray): Cipher?
+
+    /** Distinguishes permanent invalidation from transient keystore failures. */
+    fun bioDecryptResult(alias: String, iv: ByteArray): BioCipherResult =
+        bioDecryptCipher(alias, iv)?.let { BioCipherResult.Ready(it) } ?: BioCipherResult.Invalidated
 
     fun deleteKey(alias: String)
 
@@ -102,14 +112,18 @@ class AndroidHardwareKeys(private val context: Context) : HardwareKeys {
         return c
     }
 
-    override fun bioDecryptCipher(alias: String, iv: ByteArray): Cipher? = try {
-        val key = bioKey(alias, create = false) ?: return null
-        Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv)) }
+    override fun bioDecryptCipher(alias: String, iv: ByteArray): Cipher? =
+        (bioDecryptResult(alias, iv) as? BioCipherResult.Ready)?.cipher
+
+    override fun bioDecryptResult(alias: String, iv: ByteArray): BioCipherResult = try {
+        val key = bioKey(alias, create = false) ?: return BioCipherResult.Invalidated
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv)) }
+        BioCipherResult.Ready(c)
     } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
         deleteKey(alias)
-        null
+        BioCipherResult.Invalidated
     } catch (_: Exception) {
-        null
+        BioCipherResult.Unavailable
     }
 
     override fun deleteKey(alias: String) {
@@ -159,7 +173,10 @@ class SoftwareHardwareKeys(private val bio: Boolean = true) : HardwareKeys {
         val k = bioKeys[alias] ?: return null
         return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(k, "AES"), GCMParameterSpec(128, iv)) }
     }
-    override fun deleteKey(alias: String) { bioKeys.remove(alias) }
+    override fun deleteKey(alias: String) {
+        bioKeys.remove(alias)
+        if (alias.startsWith("zv_pepper_")) pepperKeys.remove(alias.removePrefix("zv_pepper_"))
+    }
     /** Simulates a new fingerprint being enrolled. */
     fun invalidateBiometrics() = bioKeys.clear()
     override fun ambientSeal(plain: ByteArray) = Crypto.seal(ambient, plain)

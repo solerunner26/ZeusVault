@@ -29,13 +29,19 @@ import com.zeusvault.ui.LocalApp
 import com.zeusvault.ui.LocalNav
 import com.zeusvault.ui.components.ClayButton
 import com.zeusvault.ui.components.ClayCard
+import com.zeusvault.ui.components.ErrorState
+import com.zeusvault.ui.components.OfflineBanner
 import com.zeusvault.ui.components.ProgressCard
 import com.zeusvault.ui.components.Screen
+import com.zeusvault.ui.components.SkeletonCard
 import com.zeusvault.ui.components.SwitchRow
 import com.zeusvault.ui.components.Tone
 import com.zeusvault.ui.components.ZIcons
 import com.zeusvault.ui.components.ZeusMark
+import com.zeusvault.ui.components.rememberIsOnline
 import com.zeusvault.ui.theme.Clay
+import com.zeusvault.ui.theme.Haptic
+import com.zeusvault.ui.theme.rememberHaptics
 import com.zeusvault.update.UpdateState
 import com.zeusvault.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +54,8 @@ fun UpdateScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val c = Clay.colors
+    val haptics = rememberHaptics()
+    val online by rememberIsOnline()
     val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     var state by remember { mutableStateOf<Updater.Check?>(null) }
@@ -60,29 +68,46 @@ fun UpdateScreen() {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) canInstall = Updater.canInstall(context) }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    fun check() {
+    suspend fun checkNow() {
         checking = true; error = null
-        scope.launch(Dispatchers.Main) {
-            state = Updater.check(context)
-            (state as? Updater.Check.Available)?.let { UpdateState.remember(context, it.release.version) }
-            checking = false
+        val res = Updater.check(context)
+        state = res
+        when (res) {
+            is Updater.Check.Available -> { UpdateState.remember(context, res.release.version); haptics(Haptic.SUCCESS) }
+            is Updater.Check.Failed -> haptics(Haptic.ERROR)
+            else -> {}
         }
+        checking = false
     }
+    fun check() { scope.launch(Dispatchers.Main) { checkNow() } }
     LaunchedEffect(Unit) { check() }
     fun install(r: Updater.Release) {
         error = null; downloading = 0L to r.apkSize
         scope.launch(Dispatchers.Main) {
             runCatching {
-                val apk = Updater.download(context, r) { d, t -> downloading = d to t }
+                val apk = Updater.download(context, r) { d, t ->
+                    scope.launch(Dispatchers.Main) { downloading = d to t }
+                }
+                haptics(Haptic.SUCCESS)
                 app.autoLock.suspended = true
-                Updater.install(context, apk)
-            }.onFailure { error = it.message ?: "The update couldn't be installed"; app.autoLock.suspended = false }
+                kotlinx.coroutines.withContext(Dispatchers.IO) { Updater.install(context, apk) }
+            }.onFailure {
+                haptics(Haptic.ERROR)
+                error = it.message ?: "The update couldn't be installed"
+                app.autoLock.suspended = false
+            }
             downloading = null
         }
     }
 
-    Screen("Updates", "You have version ${Updater.installedVersion(context)}", onBack = { nav.popBackStack() }) {
-        item {
+    Screen("Updates", "You have version ${Updater.installedVersion(context)}", onBack = { nav.popBackStack() }, onRefresh = { checkNow() }) {
+        item { OfflineBanner(online) }
+        if (checking && state == null) {
+            item { SkeletonCard() }
+        } else if (state is Updater.Check.Failed && !checking) {
+            val f = state as Updater.Check.Failed
+            item { ErrorState("Couldn't check just now", f.reason, retryLabel = "Retry") { check() } }
+        } else item {
             ClayCard(Modifier.fillMaxWidth().testTag("update_status"), tone = if (state is Updater.Check.Available) Tone.HERO else Tone.PLAIN) {
                 val on = state is Updater.Check.Available
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,13 +160,27 @@ fun UpdateScreen() {
                             runCatching { context.startActivity(Updater.allowInstallsIntent(context)) }.onFailure { app.autoLock.suspended = false }
                         }
                     }
-                    else -> ClayButton("Download and install", Modifier.fillMaxWidth().testTag("install_update"), icon = ZIcons.Backup) { install(s.release) }
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ClayButton("Download and install", Modifier.fillMaxWidth().testTag("install_update"), busy = downloading != null, icon = ZIcons.Backup) { install(s.release) }
+                        if (s.release.sha256 == null) {
+                            Text("No SHA-256 checksum published for this release. Android signing-key verification is still enforced before install.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        }
+                    }
                 }
             }
         } else item {
             ClayButton(if (checking) "Checking…" else "Check now", Modifier.fillMaxWidth().testTag("check_updates"), secondary = true, busy = checking, icon = ZIcons.Refresh) { if (!checking) check() }
         }
-        error?.let { e -> item { Text(e, style = MaterialTheme.typography.bodyMedium, color = c.peachInk) } }
+        error?.let { e ->
+            item {
+                ErrorState(
+                    "Update couldn't finish",
+                    e,
+                    retryLabel = if (state is Updater.Check.Available) "Retry download" else "Retry check",
+                    onRetry = { (state as? Updater.Check.Available)?.let { install(it.release) } ?: check() },
+                )
+            }
+        }
         item {
             ClayCard(Modifier.fillMaxWidth()) {
                 SwitchRow("Check every day", "Asks GitHub once a day while you have internet", settings?.updateChecks != false) { v -> scope.launch(Dispatchers.Main) { app.settings.update { it.copy(updateChecks = v) } } }

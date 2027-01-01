@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zeusvault.ui.theme.screenBackground
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -328,8 +329,9 @@ fun LockScreen(app: AppContainer, onUnlocked: () -> Unit, onForgot: () -> Unit) 
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val ambient = remember { app.ambient.read() }
-    val len = remember { app.settings.blocking().pinLength }
-    val autoLockSecs = remember { app.settings.blocking().autoLockSeconds }
+    val lockSettings by app.settings.flow.collectAsStateWithLifecycle(app.settings.cachedOrDefault())
+    val len = lockSettings.pinLength
+    val autoLockSecs = lockSettings.autoLockSeconds
     var usePin by remember { mutableStateOf(!app.keys.hasBiometric() || !app.hw.hasStrongBiometric()) }
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -433,7 +435,8 @@ fun ForgotPin(app: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     var newPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val len = remember { app.settings.blocking().pinLength }
+    val forgotSettings by app.settings.flow.collectAsStateWithLifecycle(app.settings.cachedOrDefault())
+    val len = forgotSettings.pinLength
     val words = app.phrases.normalise(text)
     val last = words.lastOrNull() ?: ""
     Column(Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -475,12 +478,15 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
     var inside by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { u ->
-            runCatching { context.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull()?.let { bytes ->
-                runCatching { BackupFormat.header(bytes) }.onSuccess { h ->
-                    file = bytes; error = null
-                    inside = com.zeusvault.core.backup.BackupSummary.describe(h)
-                    method = runCatching { BackupFormat.Method.valueOf(h.getString("method")) }.getOrDefault(BackupFormat.Method.PHRASE)
-                }.onFailure { error = it.message }
+            scope.launch(Dispatchers.Main) {
+                val bytes = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull() }
+                bytes?.let {
+                    runCatching { BackupFormat.header(it) }.onSuccess { h ->
+                        file = it; error = null
+                        inside = com.zeusvault.core.backup.BackupSummary.describe(h)
+                        method = runCatching { BackupFormat.Method.valueOf(h.getString("method")) }.getOrDefault(BackupFormat.Method.PHRASE)
+                    }.onFailure { err -> error = err.message }
+                }
             }
         }
     }
@@ -499,20 +505,25 @@ fun RestoreFlow(app: AppContainer, onCancel: () -> Unit, onDone: () -> Unit) {
             RadioRow("Recovery words", "The 24 words from when you made the backup", method == BackupFormat.Method.PHRASE) { method = BackupFormat.Method.PHRASE }
             RadioRow("Backup password", null, method == BackupFormat.Method.PASSWORD) { method = BackupFormat.Method.PASSWORD }
             ClayField(if (method == BackupFormat.Method.PHRASE) "Recovery words" else "Backup password", secret, { secret = it }, singleLine = method == BackupFormat.Method.PASSWORD, secret = method == BackupFormat.Method.PASSWORD)
-            ClayField("New 4-digit PIN", pin, { pin = it.filter(Char::isDigit).take(4) }, keyboard = KeyboardType.NumberPassword, secret = true, error = PinPolicy.problem(pin).takeIf { pin.length == 4 })
+            ClayField("New PIN (4 or 6 digits)", pin, { pin = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.NumberPassword, secret = true, error = PinPolicy.problem(pin).takeIf { pin.length == 4 || pin.length == 6 })
         }
         error?.let { Text(it, color = c.peachInk) }
         if (busy) ProgressTrack(0.5f)
-        ClayButton(if (busy) "Restoring…" else "Restore", Modifier.fillMaxWidth(), enabled = !busy && file != null && secret.isNotBlank() && pin.length == 4 && PinPolicy.problem(pin) == null) {
+        ClayButton(if (busy) "Restoring…" else "Restore", Modifier.fillMaxWidth(), enabled = !busy && file != null && secret.isNotBlank() && (pin.length == 4 || pin.length == 6) && PinPolicy.problem(pin) == null) {
             val bytes = file ?: return@ClayButton
             val secretBytes = if (method == BackupFormat.Method.PHRASE) app.phrases.toEntropy(app.phrases.normalise(secret)) else secret.toByteArray()
             if (secretBytes == null) { error = "Those words aren't a valid recovery phrase"; return@ClayButton }
+            val chosenPin = pin
             busy = true
             scope.launch(Dispatchers.Main) {
-                runCatching { BackupOps.restore(app, bytes, secretBytes, pin) }
-                    .onSuccess { newWords = it; app.settings.update { s -> s.copy(pinLength = 4) } }
-                    .onFailure { error = it.message ?: "Restore failed" }
-                busy = false
+                try {
+                    runCatching { BackupOps.restore(app, bytes, secretBytes, chosenPin) }
+                        .onSuccess { newWords = it; app.settings.update { s -> s.copy(pinLength = chosenPin.length) } }
+                        .onFailure { error = it.message ?: "Restore failed" }
+                } finally {
+                    Crypto.wipe(secretBytes)
+                    busy = false
+                }
             }
         }
         ClayButton("Cancel", Modifier.fillMaxWidth(), secondary = true, onClick = onCancel)

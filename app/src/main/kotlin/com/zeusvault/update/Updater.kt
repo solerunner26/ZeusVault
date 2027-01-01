@@ -88,7 +88,7 @@ object Updater {
     private fun open(url: String): HttpURLConnection {
         var u = URL(url)
         repeat(5) {
-            require(u.protocol == "https" && u.host in ALLOWED_HOSTS.split(',')) { "Refusing to contact ${u.host}" }
+            require(u.protocol.equals("https", ignoreCase = true) && u.host.lowercase() in ALLOWED_HOSTS.split(',')) { "Refusing to contact ${u.host}" }
             val c = (u.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000; readTimeout = 30_000
@@ -115,10 +115,13 @@ object Updater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "ZeusVault-${r.version}.apk")
         val done = java.util.concurrent.atomic.AtomicLong(0)
-        var lastReport = 0L
+        val lastReport = java.util.concurrent.atomic.AtomicLong(0L)
         fun report(total: Long) {
             val now = System.nanoTime()
-            if (now - lastReport > 125_000_000L || done.get() >= total) { lastReport = now; onProgress(done.get(), total) }
+            val prev = lastReport.get()
+            if ((now - prev > 125_000_000L && lastReport.compareAndSet(prev, now)) || (total > 0 && done.get() >= total)) {
+                onProgress(done.get(), total)
+            }
         }
         // Follow GitHub's redirect once to the file server, so every part asks the same final address.
         val first = open(r.apkUrl)
@@ -148,7 +151,8 @@ object Updater {
             }
         }
         onProgress(done.get(), total)
-        if (out.length() != total) { out.delete(); error("The download stopped early. Try again.") }
+        if (total > 0 && out.length() != total) { out.delete(); error("The download stopped early. Try again.") }
+        if (out.length() <= 0L) { out.delete(); error("The download was empty. Try again.") }
         val sha = MessageDigest.getInstance("SHA-256")
         out.inputStream().use { i -> val buf = ByteArray(256 * 1024); while (true) { val n = i.read(buf); if (n < 0) break; sha.update(buf, 0, n) } }
         val hex = sha.digest().joinToString("") { "%02x".format(it) }
@@ -164,7 +168,7 @@ object Updater {
         while (pos <= to) {
             try {
                 val u = URL(url)
-                require(u.protocol == "https" && u.host in ALLOWED_HOSTS.split(',')) { "Refusing to contact ${u.host}" }
+                require(u.protocol.equals("https", ignoreCase = true) && u.host.lowercase() in ALLOWED_HOSTS.split(',')) { "Refusing to contact ${u.host}" }
                 val c = (u.openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 15_000; readTimeout = 30_000
@@ -222,13 +226,18 @@ object Updater {
             if (Build.VERSION.SDK_INT >= 34) setRequestUpdateOwnership(true)
         }
         val id = pi.createSession(params)
-        pi.openSession(id).use { s ->
-            s.openWrite("base.apk", 0, apk.length()).use { o -> apk.inputStream().use { it.copyTo(o) }; s.fsync(o) }
-            val result = PendingIntent.getBroadcast(
-                context, id, Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            s.commit(result.intentSender)
+        try {
+            pi.openSession(id).use { s ->
+                s.openWrite("base.apk", 0, apk.length()).use { o -> apk.inputStream().use { it.copyTo(o) }; s.fsync(o) }
+                val result = PendingIntent.getBroadcast(
+                    context, id, Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                s.commit(result.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { pi.abandonSession(id) }
+            throw e
         }
     }
 }

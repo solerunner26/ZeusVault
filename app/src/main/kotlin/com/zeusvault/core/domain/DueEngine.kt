@@ -54,16 +54,22 @@ object DueEngine {
                 val freq = r[rule.freqKey]?.takeIf { it.isNotBlank() } ?: rule.defaultFreq
                 if (freq.equals("weekly", true)) {
                     var d = anchor
-                    while (d < from) d = d.plusWeeks(1)
+                    if (d < from) {
+                        val weeks = java.time.temporal.ChronoUnit.WEEKS.between(d, from).coerceAtLeast(0)
+                        d = anchor.plusWeeks(weeks)
+                        while (d < from) d = d.plusWeeks(1)
+                    }
                     while (d <= to && (end == null || d < end)) { out += d; d = d.plusWeeks(1) }
                 } else {
                     val m = monthsOf(freq)
                     if (m == null) {
                         if (anchor in from..to) out += anchor
                     } else {
-                        var k = 0L
+                        var k = if (anchor < from) {
+                            (java.time.temporal.ChronoUnit.MONTHS.between(anchor, from) / m).coerceAtLeast(0)
+                        } else 0L
                         // When only the start date is known, the first payment is the start itself.
-                        var d = anchor
+                        var d = anchor.plusMonths(k * m)
                         while (d < from) { k++; d = anchor.plusMonths(k * m) }
                         while (d <= to && (end == null || d < end)) { out += d; k++; d = anchor.plusMonths(k * m) }
                     }
@@ -94,7 +100,8 @@ object DueEngine {
             is DueRule.MonthYear -> r[rule.key]?.let { Fmt.parseMonthYear(it) }?.atEndOfMonth()?.let { if (it in from..to) out += it }
             is DueRule.Yearly -> {
                 for (y in from.year..to.year) {
-                    val d = LocalDate.of(y, rule.month, rule.day)
+                    val maxDay = YearMonth.of(y, rule.month).lengthOfMonth()
+                    val d = LocalDate.of(y, rule.month, minOf(rule.day, maxDay))
                     if (d in from..to) out += d
                 }
             }
@@ -118,17 +125,17 @@ object DueEngine {
         else -> PayKind.OTHER
     }
 
-    private fun skipRecord(r: VaultRecord): Boolean = when (r.type.id) {
+    private fun skipRecord(r: VaultRecord, today: LocalDate): Boolean = when (r.type.id) {
         "subscription" -> r["status"].let { it == "Cancelled" || it == "Paused" }
-        "money_lent" -> MoneyLent.status(r, LocalDate.now()).settled
+        "money_lent" -> MoneyLent.status(r, today).settled
         else -> false
     }
 
-    private fun amountFor(r: VaultRecord, rule: DueRule): BigDecimal? = when (rule) {
+    private fun amountFor(r: VaultRecord, rule: DueRule, today: LocalDate): BigDecimal? = when (rule) {
         is DueRule.Periodic -> rule.amountKey?.let { r.money(it) }
         is DueRule.MonthlyFromStart -> rule.amountKey?.let { r.money(it) }
         is DueRule.MonthlyDay -> rule.amountKey?.let { r.money(it) }
-        is DueRule.OnDate -> if (r.type.id == "money_lent") MoneyLent.status(r, LocalDate.now()).outstanding else rule.amountKey?.let { r.money(it) }
+        is DueRule.OnDate -> if (r.type.id == "money_lent") MoneyLent.status(r, today).outstanding else rule.amountKey?.let { r.money(it) }
         is DueRule.Yearly -> rule.amountKey?.let { r.money(it) }
         is DueRule.MonthYear -> null
     }
@@ -187,7 +194,7 @@ object DueEngine {
         }
 
         for (r in records) {
-            if (skipRecord(r)) continue
+            if (skipRecord(r, today)) continue
             // Nothing is overdue from before the record was added to the vault.
             val added = if (r.createdAt > 0) java.time.Instant.ofEpochMilli(r.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() else from
             val recFrom = maxOf(from, added)
@@ -198,7 +205,7 @@ object DueEngine {
                 emit(
                     DueItem(
                         key = baseKey, source = "record", sourceId = r.id, title = titleFor(r, rule), what = whatFor(r, rule),
-                        date = today, amount = amountFor(r, rule), brandKey = r.type.brandKey?.let { r[it] }, typeId = r.type.id,
+                        date = today, amount = amountFor(r, rule, today), brandKey = r.type.brandKey?.let { r[it] }, typeId = r.type.id,
                         leadDays = lead, status = DueStatus.OPEN, payKind = payKind(r.type.id, rule), cardLast4 = r["last4"],
                         payFrom = r["pays_from"] ?: r["emi_bank"],
                     ),
@@ -245,18 +252,18 @@ object DueEngine {
     }
 
     /** All occurrences in one month for the calendar view, including paid ones. */
-    fun month(records: List<VaultRecord>, custom: List<CustomReminderEntity>, ym: YearMonth, states: List<ReminderStateEntity>): List<DueItem> {
+    fun month(records: List<VaultRecord>, custom: List<CustomReminderEntity>, ym: YearMonth, states: List<ReminderStateEntity>, today: LocalDate = LocalDate.now()): List<DueItem> {
         val from = ym.atDay(1)
         val to = ym.atEndOfMonth()
         val paid = states.filter { it.status == "PAID" }.map { it.key }.toSet()
         val out = mutableListOf<DueItem>()
         for (r in records) {
-            if (skipRecord(r)) continue
+            if (skipRecord(r, today)) continue
             r.type.dues.forEachIndexed { i, rule ->
                 val ruleId = "${rule.label}#$i"
                 for (d in occurrences(rule, r, from, to)) {
                     val k = "record:${r.id}:$ruleId:$d"
-                    out += DueItem(k, "record", r.id, titleFor(r, rule), whatFor(r, rule), d, amountFor(r, rule), r.type.brandKey?.let { r[it] }, r.type.id, leadFor(rule),
+                    out += DueItem(k, "record", r.id, titleFor(r, rule), whatFor(r, rule), d, amountFor(r, rule, today), r.type.brandKey?.let { r[it] }, r.type.id, leadFor(rule),
                         if (k in paid) DueStatus.PAID else DueStatus.OPEN, payKind(r.type.id, rule), r["last4"], r["pays_from"] ?: r["emi_bank"])
                 }
             }

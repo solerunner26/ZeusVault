@@ -63,8 +63,7 @@ object Widgets {
      * app's own UI can disturb it, so updates wait until the app goes to the background.
      */
     fun updateAll(context: Context) {
-        val foreground = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-        if (foreground) { pending = true; return }
+        if (ZeusApp.isForeground) { pending = true; return }
         updateNow(context)
     }
 
@@ -79,20 +78,35 @@ object Widgets {
         }
     }
 
-    internal var bg = ColorProvider(day = Color(0xFFFBFAFF), night = Color(0xFF221E3F))
-    internal var text = ColorProvider(day = Color(0xFF2B2550), night = Color(0xFFF2EFFF))
-    internal var muted = ColorProvider(day = Color(0xFF6A638F), night = Color(0xFFA9A1D4))
-    internal var peach = ColorProvider(day = Color(0xFFB9481E), night = Color(0xFFFF9F7A))
-    internal var violet = ColorProvider(day = Color(0xFF6F5CE8), night = Color(0xFFA797FF))
+    internal data class PaletteColors(
+        val bg: androidx.glance.unit.ColorProvider,
+        val text: androidx.glance.unit.ColorProvider,
+        val muted: androidx.glance.unit.ColorProvider,
+        val peach: androidx.glance.unit.ColorProvider,
+        val violet: androidx.glance.unit.ColorProvider,
+    )
+
+    internal fun colorsFor(id: String): PaletteColors {
+        val p = com.zeusvault.ui.theme.Palettes.byId(id)
+        return PaletteColors(
+            bg = ColorProvider(day = p.light.surface, night = p.dark.surface),
+            text = ColorProvider(day = p.light.text, night = p.dark.text),
+            muted = ColorProvider(day = p.light.muted, night = p.dark.muted),
+            peach = ColorProvider(day = p.light.peachInk, night = p.dark.peachInk),
+            violet = ColorProvider(day = p.light.violet5, night = p.dark.violet5),
+        )
+    }
+
+    @Volatile internal var bg = ColorProvider(day = Color(0xFFFBFAFF), night = Color(0xFF221E3F))
+    @Volatile internal var text = ColorProvider(day = Color(0xFF2B2550), night = Color(0xFFF2EFFF))
+    @Volatile internal var muted = ColorProvider(day = Color(0xFF6A638F), night = Color(0xFFA9A1D4))
+    @Volatile internal var peach = ColorProvider(day = Color(0xFFB9481E), night = Color(0xFFFF9F7A))
+    @Volatile internal var violet = ColorProvider(day = Color(0xFF6F5CE8), night = Color(0xFFA797FF))
 
     /** Widgets follow the colour theme chosen in Appearance. */
     internal fun applyPalette(id: String) {
-        val p = com.zeusvault.ui.theme.Palettes.byId(id)
-        bg = ColorProvider(day = p.light.surface, night = p.dark.surface)
-        text = ColorProvider(day = p.light.text, night = p.dark.text)
-        muted = ColorProvider(day = p.light.muted, night = p.dark.muted)
-        peach = ColorProvider(day = p.light.peachInk, night = p.dark.peachInk)
-        violet = ColorProvider(day = p.light.violet5, night = p.dark.violet5)
+        val c = colorsFor(id)
+        bg = c.bg; text = c.text; muted = c.muted; peach = c.peach; violet = c.violet
     }
 
     /** Tapping a widget opens Zeus Vault behind the lock, then goes straight to the screen. */
@@ -111,9 +125,9 @@ object Widgets {
         return !s.widgetsWhenLocked && km?.isKeyguardLocked == true
     }
 
-    internal fun data(context: Context): Pair<AmbientData, Settings> {
+    internal suspend fun data(context: Context): Pair<AmbientData, Settings> {
         val app = (context.applicationContext as ZeusApp).container
-        val settings = app.settings.blocking()
+        val settings = app.settings.current()
         applyPalette(settings.appearance.palette)
         return app.ambient.read() to settings
     }
@@ -141,7 +155,8 @@ private fun Locked(context: Context) {
 }
 
 private fun daysText(d: AmbientDue): String {
-    val days = ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(d.date))
+    val dueDate = runCatching { LocalDate.parse(d.date) }.getOrNull() ?: return d.date
+    val days = ChronoUnit.DAYS.between(LocalDate.now(), dueDate)
     return when {
         days < 0 -> "${-days} days late"
         days == 0L -> "Today"
@@ -249,7 +264,7 @@ class SpendWidget : GlanceAppWidget() {
         val bw = w / (values.size.coerceAtLeast(1) * 2f)
         values.forEachIndexed { i, v ->
             p.color = if (i == values.lastIndex) palette[0] else palette[2]
-            val bh = (h - 4) * v.toFloat() / max
+            val bh = ((h - 4) * v.coerceAtLeast(0).toFloat() / max).coerceIn(0f, h.toFloat())
             val x = i * 2 * bw + bw / 2
             c.drawRoundRect(RectF(x, h - bh, x + bw, h.toFloat()), 8f, 8f, p)
         }

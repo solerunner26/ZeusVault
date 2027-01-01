@@ -44,6 +44,7 @@ android {
         release {
             // All target phones are 64-bit ARM (Pixel 10 Pro, Pixel 11 Pro, Galaxy S21 FE, Nothing 3a).
             ndk { abiFilters += "arm64-v8a" }
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -107,8 +108,8 @@ android {
         checkDependencies = false
         xmlReport = true
         htmlReport = true
-        // Logos of banks and brands are drawn as tiles, not fetched; the app has no
-        // internet permission at all, which lint flags as "missing" for some libraries.
+        // INTERNET is used solely by Updater for optional GitHub release checks; vault data stays offline.
+        // Scoped suppression for third-party libraries that probe optional permissions.
         disable += setOf("MissingPermission")
     }
 }

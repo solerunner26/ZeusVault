@@ -23,6 +23,23 @@ import java.util.zip.ZipOutputStream
  */
 object BackupFormat {
     private const val MAGIC = "UVAULT1\n"
+    private const val MAX_HEADER_BYTES = 10_000
+    private const val MAX_ENTRY_BYTES = 64 * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+
+    private fun readZipEntryBounded(zip: ZipInputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = zip.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) throw BadBackup("Backup file is unexpectedly large")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     class Contents(
         val vaultKey: ByteArray,
@@ -92,28 +109,54 @@ object BackupFormat {
     /** Checks the integrity tag before anything is replaced; throws [BadBackup] on a wrong secret or damage. */
     fun read(file: ByteArray, secret: ByteArray): Contents {
         val d = DataInputStream(ByteArrayInputStream(file))
-        d.skipBytes(MAGIC.length)
-        val len = d.readInt()
+        val magic = ByteArray(MAGIC.length)
+        try {
+            d.readFully(magic)
+        } catch (_: Exception) {
+            throw BadBackup("This is not a Zeus Vault backup")
+        }
+        if (String(magic) != MAGIC) throw BadBackup("This is not a Zeus Vault backup")
+        val len = try { d.readInt() } catch (_: Exception) { throw BadBackup("Backup header is damaged") }
+        if (len !in 1..MAX_HEADER_BYTES || len > file.size - MAGIC.length - 4) throw BadBackup("Backup header is damaged")
         val headerBytes = ByteArray(len).also { d.readFully(it) }
-        val h = JSONObject(String(headerBytes))
+        val h = runCatching { JSONObject(String(headerBytes)) }.getOrElse { throw BadBackup("Backup header is damaged") }
+        if (h.optInt("v", -1) != 1) throw BadBackup("Unsupported backup version")
+        val mem = h.optInt("m", -1)
+        val iter = h.optInt("t", -1)
+        val par = h.optInt("p", -1)
+        if (mem !in 1024..262_144 || iter !in 1..20 || par !in 1..8) throw BadBackup("Backup encryption settings are invalid")
+        val salt = runCatching { h.getString("salt").unb64() }.getOrNull()?.takeIf { it.size in 8..64 }
+            ?: throw BadBackup("Backup salt is damaged")
         val sealed = d.readBytes()
-        val kdf = KdfParams(h.getInt("m"), h.getInt("t"), h.getInt("p"))
-        val key = Crypto.argon2id(secret, h.getString("salt").unb64(), kdf)
-        val payload = Crypto.openOrNull(key, sealed, headerBytes) ?: throw BadBackup("Wrong phrase or password, or the file was changed")
-        Crypto.wipe(key)
+        val kdf = KdfParams(mem, iter, par)
+        val key = Crypto.argon2id(secret, salt, kdf)
+        val payload = try {
+            Crypto.openOrNull(key, sealed, headerBytes) ?: throw BadBackup("Wrong phrase or password, or the file was changed")
+        } finally {
+            Crypto.wipe(key)
+        }
         var keys: JSONObject? = null
         var db: ByteArray? = null
         var settings: String? = null
         val files = mutableMapOf<String, ByteArray>()
+        var totalBytes = 0L
         ZipInputStream(ByteArrayInputStream(payload)).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                val bytes = zip.readBytes()
+                val name = e.name
+                val bytes = readZipEntryBounded(zip, MAX_ENTRY_BYTES)
+                totalBytes += bytes.size
+                if (totalBytes > MAX_TOTAL_BYTES) throw BadBackup("Backup file is unexpectedly large")
                 when {
-                    e.name == "keys.json" -> keys = JSONObject(String(bytes))
-                    e.name == "vault.db" -> db = bytes
-                    e.name == "settings.json" -> settings = String(bytes)
-                    e.name.startsWith("files/") && !e.name.contains("..") -> files[e.name.removePrefix("files/")] = bytes
+                    name == "keys.json" -> keys = runCatching { JSONObject(String(bytes)) }.getOrElse { throw BadBackup("Backup keys are damaged") }
+                    name == "vault.db" -> db = bytes
+                    name == "settings.json" -> settings = String(bytes)
+                    name.startsWith("files/") -> {
+                        val rel = name.removePrefix("files/")
+                        if (rel.isNotEmpty() && !rel.contains('/') && !rel.contains("\\") && !rel.contains("..")) {
+                            files[rel] = bytes
+                        }
+                    }
                 }
             }
         }

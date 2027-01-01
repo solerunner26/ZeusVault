@@ -318,6 +318,8 @@ class DomainTest {
         assertTrue(LoginMatcher.matches(login, "com.android.chrome", "www.hdfcbank.com"))
         assertFalse(LoginMatcher.matches(login, "com.android.chrome", "hdfcbank.com.evil.in"))
         assertFalse(LoginMatcher.matches(login, "com.android.chrome", "hdfc-bank.com"))
+        // Non-browser apps claiming a spoofed webDomain must never receive website credentials.
+        assertFalse(LoginMatcher.matches(login, "com.evil.phish", "www.hdfcbank.com"))
         assertEquals("onlinesbi.sbi", LoginMatcher.registrable("retail.onlinesbi.sbi"))
         assertEquals("irctc.co.in", LoginMatcher.registrable("www.irctc.co.in"))
     }

@@ -14,6 +14,8 @@ object SecureClipboard {
     const val CLEAR_AFTER_MS = 30_000L
     private val handler = Handler(Looper.getMainLooper())
     private var pending: Runnable? = null
+    @Volatile private var lastValueHash: Int? = null
+    @Volatile private var clearAtWallMs: Long = 0L
 
     fun copy(context: Context, label: String, value: String, sensitive: Boolean = true) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -26,12 +28,31 @@ object SecureClipboard {
         }
         cm.setPrimaryClip(clip)
         pending?.let(handler::removeCallbacks)
+        lastValueHash = value.hashCode()
+        clearAtWallMs = System.currentTimeMillis() + CLEAR_AFTER_MS
         val clear = Runnable {
             val current = cm.primaryClip
             val still = current != null && current.itemCount > 0 && current.getItemAt(0).text?.toString() == value
             if (still) cm.clearPrimaryClip()
+            lastValueHash = null
+            clearAtWallMs = 0L
         }
         pending = clear
         handler.postDelayed(clear, CLEAR_AFTER_MS)
+    }
+
+    /** Fallback clear when the app returns to foreground after the 30-second window (e.g. after Doze). */
+    fun clearIfExpired(context: Context) {
+        val due = clearAtWallMs
+        val hash = lastValueHash ?: return
+        if (due == 0L || System.currentTimeMillis() < due) return
+        val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+        val current = cm.primaryClip
+        val text = if (current != null && current.itemCount > 0) current.getItemAt(0).text?.toString() else null
+        if (text != null && text.hashCode() == hash) cm.clearPrimaryClip()
+        pending?.let(handler::removeCallbacks)
+        pending = null
+        lastValueHash = null
+        clearAtWallMs = 0L
     }
 }

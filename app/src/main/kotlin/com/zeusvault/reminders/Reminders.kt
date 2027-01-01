@@ -109,6 +109,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action != ACTION_PAID && action != ACTION_SNOOZE) return
         val key = intent.getStringExtra(EXTRA_KEY) ?: return
         val slot = intent.getStringExtra(EXTRA_SLOT) ?: "main"
         val app = (context.applicationContext as ZeusApp).container
@@ -116,7 +118,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val paid = intent.action == ACTION_PAID
+                val paid = action == ACTION_PAID
                 val until = LocalDate.now().plusDays(1).atTime(LocalTime.of(8, 0)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 val s = app.session.value
                 if (s != null && s.slot.id == slot) {
@@ -141,7 +143,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in handled) return
         val app = (context.applicationContext as ZeusApp).container
-        ReminderScheduler.schedule(context, app.settings.blocking().reminderMinuteOfDay)
+        ReminderScheduler.schedule(context, app.settings.cachedOrDefault().reminderMinuteOfDay)
     }
 }
 
@@ -167,12 +169,12 @@ object BackupNag {
         return since > 0 && now - since >= DAYS * day && now - lastNagAt >= DAYS * day
     }
 
-    fun check(context: Context, app: com.zeusvault.core.session.AppContainer) {
+    suspend fun check(context: Context, app: com.zeusvault.core.session.AppContainer) {
         if (!app.isSetUp) return
         val p = context.getSharedPreferences("backup_nag", Context.MODE_PRIVATE)
         val setUpAt = p.getLong("setup_at", 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { p.edit().putLong("setup_at", it).apply() }
         val now = System.currentTimeMillis()
-        if (due(app.settings.blocking().lastBackupAt, setUpAt, p.getLong("nag_at", 0L), now)) {
+        if (due(app.settings.current().lastBackupAt, setUpAt, p.getLong("nag_at", 0L), now)) {
             p.edit().putLong("nag_at", now).apply()
             Notifier.done(context, Notifier.ID_BACKUP_NAG, "Time for a fresh backup", "Your last encrypted backup is over a month old. Tap to make one.", "settings/backup")
         }

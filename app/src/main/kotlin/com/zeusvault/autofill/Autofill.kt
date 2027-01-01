@@ -34,33 +34,50 @@ data class ParsedForm(
 )
 
 object FormParser {
-    private val userWords = listOf("user", "email", "login", "customer", "account", "mobile", "phone", "userid", "username")
-    private val passWords = listOf("pass", "pwd", "pin", "secret")
+    private val userWords = Regex("""\b(user|userid|username|email|login|customer|account|mobile|phone)\b""")
+    private val passWords = Regex("""\b(password|passwd|pass|pwd|pin|mpin|secret)\b""")
 
     fun parse(structure: AssistStructure): ParsedForm {
         val users = mutableListOf<AutofillId>()
         val passes = mutableListOf<AutofillId>()
-        var domain: String? = null
+        val userDomains = mutableSetOf<String>()
+        val passDomains = mutableSetOf<String>()
         var userValue: String? = null
         var passValue: String? = null
-        fun visit(n: AssistStructure.ViewNode) {
-            n.webDomain?.takeIf { it.isNotBlank() }?.let { domain = it }
+        fun visit(n: AssistStructure.ViewNode, parentDomain: String?) {
+            // Keep the domain scoped to this node's own subtree so a sibling/ad frame cannot overwrite it.
+            val nodeDomain = n.webDomain?.takeIf { it.isNotBlank() }?.let { it.trim() } ?: parentDomain
             val id = n.autofillId
             if (id != null && n.autofillType == View.AUTOFILL_TYPE_TEXT) {
                 val hints = n.autofillHints?.map { it.lowercase() } ?: emptyList()
-                val text = listOfNotNull(n.idEntry, n.hint, n.htmlInfo?.attributes?.firstOrNull { it.first == "name" }?.second).joinToString(" ").lowercase()
+                val htmlName = n.htmlInfo?.attributes?.firstOrNull { it.first.equals("name", ignoreCase = true) }?.second
+                val htmlType = n.htmlInfo?.attributes?.firstOrNull { it.first.equals("type", ignoreCase = true) }?.second
+                val text = listOfNotNull(n.idEntry, n.hint, htmlName).joinToString(" ").lowercase().replace(Regex("[_-]+"), " ")
                 val isPassword = hints.any { it.contains("password") } || (n.inputType and InputType.TYPE_MASK_VARIATION).let {
                     it == InputType.TYPE_TEXT_VARIATION_PASSWORD || it == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || it == InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                } || n.htmlInfo?.attributes?.any { it.first == "type" && it.second == "password" } == true || passWords.any { text.contains(it) }
-                val isUser = !isPassword && (hints.any { it.contains("username") || it.contains("email") || it.contains("phone") } || userWords.any { text.contains(it) })
-                if (isPassword) { passes += id; n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.let { passValue = it } }
-                else if (isUser) { users += id; n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.let { userValue = it } }
+                } || htmlType.equals("password", ignoreCase = true) || passWords.containsMatchIn(text)
+                val isUser = !isPassword && (hints.any { it.contains("username") || it.contains("email") || it.contains("phone") } || userWords.containsMatchIn(text))
+                if (isPassword) {
+                    passes += id
+                    nodeDomain?.let { passDomains += LoginMatcher.registrable(it) }
+                    n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.let { passValue = it }
+                } else if (isUser) {
+                    users += id
+                    nodeDomain?.let { userDomains += LoginMatcher.registrable(it) }
+                    n.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.let { userValue = it }
+                }
             }
-            for (i in 0 until n.childCount) visit(n.getChildAt(i))
+            for (i in 0 until n.childCount) visit(n.getChildAt(i), nodeDomain)
         }
-        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
+        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode, null)
+        // Only accept a domain when the matched fields unambiguously share a single registrable domain.
+        val domain = when {
+            passDomains.isNotEmpty() -> passDomains.singleOrNull()
+            else -> userDomains.singleOrNull()
+        }
         // A lone username before a password field may be unlabeled; keep the first text field then.
-        return ParsedForm(structure.activityComponent.packageName, domain, users, passes, userValue, passValue)
+        val pkg = structure.activityComponent?.packageName.orEmpty()
+        return ParsedForm(pkg, domain, users, passes, userValue, passValue)
     }
 }
 
@@ -79,10 +96,19 @@ object LoginMatcher {
         return if (lastTwo in twoLevel) parts.takeLast(3).joinToString(".") else lastTwo
     }
 
-    fun hostOf(website: String): String? = website.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').takeIf { it.contains('.') }
+    fun hostOf(website: String): String? {
+        val raw = website.trim()
+        if (raw.isEmpty()) return null
+        val noScheme = raw.substringAfter("://", raw)
+        val authority = noScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        val hostPort = authority.substringAfterLast('@')
+        val host = hostPort.substringBefore(':').lowercase()
+        return host.takeIf { it.contains('.') && !it.contains(' ') }
+    }
 
     fun matches(login: VaultRecord, packageName: String, webDomain: String?): Boolean {
-        if (packageName in browsers || webDomain != null) {
+        // Only trust webDomain from known browsers; arbitrary apps must match by package name.
+        if (packageName in browsers) {
             val d = webDomain ?: return false
             val site = login["website"]?.let(::hostOf) ?: return false
             return registrable(site) == registrable(d)
@@ -97,6 +123,7 @@ class ZeusAutofillService : AutofillService() {
     override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
         val form = FormParser.parse(structure)
+        if (form.packageName.isEmpty()) return callback.onSuccess(null)
         if (form.password.isEmpty() && form.username.isEmpty()) return callback.onSuccess(null)
         if (form.packageName == packageName) return callback.onSuccess(null)
         val ids = (form.username + form.password).toTypedArray()
@@ -120,6 +147,7 @@ class ZeusAutofillService : AutofillService() {
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess()
         val form = FormParser.parse(structure)
+        if (form.packageName.isEmpty()) return callback.onSuccess()
         val pw = form.passwordValue
         if (pw.isNullOrEmpty()) return callback.onSuccess()
         val app = (applicationContext as ZeusApp).container
@@ -134,7 +162,9 @@ class ZeusAutofillService : AutofillService() {
             val rv = RemoteViews(pkg, R.layout.autofill_item).apply { setTextViewText(R.id.autofill_text, label) }
             val b = Dataset.Builder(rv)
             if (username != null) userIds.forEach { b.setValue(it, AutofillValue.forText(username)) }
-            if (password != null) passIds.forEach { b.setValue(it, AutofillValue.forText(password)) }
+            // Avoid filling multiple password fields (e.g. old/new password) indiscriminately.
+            if (password != null && passIds.size == 1) passIds.forEach { b.setValue(it, AutofillValue.forText(password)) }
+            else if (password != null && passIds.isNotEmpty()) b.setValue(passIds.first(), AutofillValue.forText(password))
             return b.build()
         }
     }

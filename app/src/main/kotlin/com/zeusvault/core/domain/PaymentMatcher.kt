@@ -29,16 +29,23 @@ object PaymentMatcher {
         }
         .filter { d ->
             when (d.payKind) {
-                PayKind.CARD_BILL -> p.isCardPayment && p.last4 != null && p.last4 == d.cardLast4
+                PayKind.CARD_BILL -> {
+                    val bankOk = p.bankKey == null || d.brandKey == null || p.bankKey == (Brands.match(d.brandKey)?.key ?: d.brandKey)
+                    p.isCardPayment && p.last4 != null && p.last4 == d.cardLast4 && bankOk
+                }
                 else -> {
                     if (p.isCredit) return@filter false
                     val sameInstitution = run {
                         val dueBrand = Brands.match(d.brandKey) ?: Brands.byKey(d.brandKey)
                         val payeeBrand = Brands.match(p.payee)
+                        val stopWords = setOf("emi", "car", "tax", "pay", "due", "rent", "the", "bill", "loan", "card", "bank", "plan", "auto", "home", "life", "term", "renewal", "premium", "payment", "subscription")
                         when {
-                            dueBrand == null -> d.title.split(' ').any { w -> w.length >= 3 && p.payee.contains(w, ignoreCase = true) }
-                            payeeBrand != null -> payeeBrand.key == dueBrand.key || payeeBrand.name.split(' ').first() == dueBrand.name.split(' ').first()
-                            else -> p.payee.contains(dueBrand.short, ignoreCase = true) || dueBrand.aliases.any { p.payee.contains(it, ignoreCase = true) }
+                            dueBrand == null -> d.title.split(Regex("[^A-Za-z0-9]+"))
+                                .filter { it.length >= 4 && it.lowercase() !in stopWords }
+                                .any { w -> Regex("\\b${Regex.escape(w)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(p.payee) }
+                            payeeBrand != null -> payeeBrand.key == dueBrand.key
+                            else -> Regex("\\b${Regex.escape(dueBrand.short)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(p.payee) ||
+                                dueBrand.aliases.any { it.length >= 3 && p.payee.contains(it, ignoreCase = true) }
                         }
                     }
                     val amountOk = d.amount?.let { a ->

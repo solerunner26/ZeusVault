@@ -98,6 +98,8 @@ class AppContainer(
     /** A file or note shared into Zeus Vault, read after unlock by the import screen. Memory only. */
     val pendingImport = MutableStateFlow<android.net.Uri?>(null)
     val pendingImportText = MutableStateFlow<String?>(null)
+    /** One-shot generated password handed to RecordEdit without putting it in a navigation route. */
+    val pendingGeneratedPassword = MutableStateFlow<String?>(null)
 
     /** Hooks for parts that live outside core (alarms, widgets); set by the app. */
     var onVaultChanged: (suspend (AppContainer) -> Unit)? = null
@@ -170,9 +172,14 @@ class AppContainer(
     }
 
     fun lock() {
+        clearSharedCache()
         val s = _session.value ?: return
         _session.value = null
         s.close()
+    }
+
+    fun clearSharedCache() {
+        runCatching { File(context.cacheDir, "shared").deleteRecursively() }
     }
 
     /**
@@ -231,12 +238,21 @@ class AppContainer(
     }
 
     private suspend fun drainInbox(s: Session) {
-        val priv = keys.inboxPrivate(s.slot, s.keyCopy()) ?: return
-        val events = inbox.drain(s.slot.id, priv)
-        Crypto.wipe(priv)
-        if (events.isEmpty()) return
+        val keyCopy = s.keyCopy()
+        val priv = try {
+            keys.inboxPrivate(s.slot, keyCopy)
+        } finally {
+            Crypto.wipe(keyCopy)
+        } ?: return
+        val entries = try {
+            inbox.peek(s.slot.id, priv)
+        } finally {
+            Crypto.wipe(priv)
+        }
+        if (entries.isEmpty()) return
         val records = s.records.allOnce()
-        for (e in events) {
+        val consumed = mutableSetOf<String>()
+        for ((rawLine, e) in entries) {
             runCatching {
                 when (e.getString("type")) {
                     "txn" -> {
@@ -272,8 +288,10 @@ class AppContainer(
                     "paid" -> s.reminders.markPaid(e.getString("key"))
                     "snooze" -> s.reminders.snooze(e.getString("key"), e.optLong("extra", System.currentTimeMillis() + 86_400_000L))
                 }
+                consumed += rawLine
             }
         }
+        inbox.consume(s.slot.id, consumed)
     }
 
     /** Saves a parsed transaction, then closes the loop with reminders and budgets. */
@@ -343,10 +361,21 @@ class AppContainer(
     }
 
     private fun thumbnail(jpeg: ByteArray): ByteArray {
-        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return jpeg
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return jpeg
         val size = 160
-        val scaled = Bitmap.createScaledBitmap(bmp, size, size * bmp.height / maxOf(1, bmp.width), true)
-        return ByteArrayOutputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it); it.toByteArray() }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return jpeg
+        val targetH = maxOf(1, size * bmp.height / maxOf(1, bmp.width))
+        val scaled = Bitmap.createScaledBitmap(bmp, size, targetH, true)
+        if (scaled !== bmp) bmp.recycle()
+        return try {
+            ByteArrayOutputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it); it.toByteArray() }
+        } finally {
+            scaled.recycle()
+        }
     }
 
     /** After any change: rebuild the cache, reschedule alarms, update widgets. */
@@ -399,6 +428,7 @@ class AppContainer(
         keys.wipe()
         Slot.entries.forEach { context.deleteDatabase(VaultDatabase.fileName(it.id)) }
         Slot.entries.forEach { File(context.filesDir, "att_${it.id}").deleteRecursively() }
+        clearSharedCache()
         ambient.clear()
         inbox.clear()
         settings.clearAll()

@@ -19,3 +19,9 @@
 -keep class com.google.android.gms.internal.mlkit_common.** { *; }
 -keep class com.google.firebase.components.** { *; }
 -dontwarn com.google.android.gms.internal.mlkit_**
+# Strip verbose, debug, and info logs in release builds.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

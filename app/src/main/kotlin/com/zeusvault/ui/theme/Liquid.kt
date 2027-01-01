@@ -136,9 +136,10 @@ private fun rounded(size: Size, r: Float) = Path().apply { addRoundRect(RoundRec
  */
 internal fun Modifier.liquid(colors: ClayColors, radius: Dp, fill: Color, brush: Brush?, elevation: Float, scene: Boolean): Modifier = composed {
     val window = LocalWindowInfo.current.containerSize.toSize()
-    var pos by remember { mutableStateOf(Offset.Zero) }
+    // Keep position in a plain float array so scrolling never invalidates drawWithCache or recompiles the shader.
+    val pos = remember { floatArrayOf(0f, 0f) }
     this
-        .onGloballyPositioned { pos = it.positionInWindow() }
+        .onGloballyPositioned { val p = it.positionInWindow(); pos[0] = p.x; pos[1] = p.y }
         .drawWithCache {
             val r = radius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
             val path = rounded(size, r)
@@ -158,8 +159,7 @@ internal fun Modifier.liquid(colors: ClayColors, radius: Dp, fill: Color, brush:
                     n.restore()
                 }
                 if (layer != null) {
-                    val p = pos
-                    layer.record(androidx.compose.ui.unit.Density(density, fontScale), layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) { translate(-p.x, -p.y) { liquidScene(colors, window) } }
+                    layer.record(androidx.compose.ui.unit.Density(density, fontScale), layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) { translate(-pos[0], -pos[1]) { liquidScene(colors, window) } }
                     clipPath(path) { drawLayer(layer) }
                 }
                 if (brush != null) drawPath(path, brush, alpha = 0.70f)

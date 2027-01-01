@@ -54,7 +54,9 @@ object Notifier {
             putExtra(ReminderActionReceiver.EXTRA_SLOT, slot)
             putExtra(ReminderActionReceiver.EXTRA_NOTIF, code)
         }
-        return PendingIntent.getBroadcast(context, code * 4 + action.hashCode() % 4, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val offset = if (action == ReminderActionReceiver.ACTION_PAID) 1 else 2
+        val reqCode = Math.floorMod(code, 500_000_000) * 4 + offset
+        return PendingIntent.getBroadcast(context, reqCode, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     fun due(context: Context, d: AmbientDue, text: String, overdue: Boolean, showAmounts: Boolean, slot: String) {
@@ -64,11 +66,17 @@ object Notifier {
             append(if (overdue) "Moved to Overdue on Home." else "Pay by ${Fmt.dayMonth(d.date)}.")
             if (showAmounts && d.amountPaise != null) append(" ${Fmt.money(java.math.BigDecimal.valueOf(d.amountPaise, 2))}.") else append(" Unlock to see the amount.")
         }
+        val redacted = NotificationCompat.Builder(context, CH_DUES)
+            .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT)
+            .setContentTitle("Upcoming reminder")
+            .setContentText("Unlock Zeus Vault to view details.")
+            .build()
         val n = NotificationCompat.Builder(context, CH_DUES).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setSmallIcon(R.drawable.ic_stat_vault).setColor(ACCENT).setLargeIcon(com.zeusvault.core.brand.BrandArt.bitmap(context, d.brandKey ?: d.title) ?: com.zeusvault.core.brand.BrandArt.appMark(context))
             .setContentTitle(text)
             .setContentText(body)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(redacted)
             .setContentIntent(openIntent(context, "record/${d.source}/${d.sourceId}", code))
             .setAutoCancel(true)
             .addAction(0, "Mark paid", action(context, ReminderActionReceiver.ACTION_PAID, d.key, slot, code))

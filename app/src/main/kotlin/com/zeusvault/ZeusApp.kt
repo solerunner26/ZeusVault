@@ -17,6 +17,10 @@ class ZeusApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    companion object {
+        @Volatile var isForeground: Boolean = false
+    }
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
@@ -28,8 +32,12 @@ class ZeusApp : Application() {
             Widgets.updateAll(app.context)
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = container.autoLock.onForeground()
+            override fun onStart(owner: LifecycleOwner) {
+                isForeground = true
+                container.autoLock.onForeground()
+            }
             override fun onStop(owner: LifecycleOwner) {
+                isForeground = false
                 container.autoLock.onBackground()
                 Widgets.flushPending(this@ZeusApp)
             }
@@ -39,12 +47,12 @@ class ZeusApp : Application() {
         runCatching { com.zeusvault.update.UpdateWorker.schedule(this) }
         // Lock at once on screen off; refresh widgets when the phone is unlocked or locked.
         val filter = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) }
-        registerReceiver(object : BroadcastReceiver() {
+        androidx.core.content.ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == Intent.ACTION_SCREEN_OFF) container.autoLock.onScreenOff()
                 Widgets.updateAll(context)
             }
-        }, filter)
+        }, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         if (container.isSetUp) ReminderScheduler.schedule(this, container.settings.blocking().reminderMinuteOfDay)
     }
 

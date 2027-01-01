@@ -70,7 +70,8 @@ object PasswordStrength {
         if (pw.any { !it.isLetterOrDigit() }) pool += 33
         var bits = pw.length * log2(max(pool, 2).toDouble())
         val lower = pw.lowercase()
-        if (common.any { lower.contains(it) }) bits = minOf(bits, 10.0)
+        if (common.any { lower == it || (pw.length <= 16 && lower.contains(it)) }) bits = minOf(bits, 10.0)
+        else if (common.any { lower.contains(it) }) bits -= 24.0
         // Repeats and runs (aaaa, 1234, abcd) add little.
         val runs = pw.zipWithNext().count { (a, b) -> b == a || b == a + 1 || b == a - 1 }
         bits -= runs * 2.5

@@ -1,9 +1,5 @@
 package com.zeusvault.ui.components
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -397,20 +393,18 @@ fun LegendRow(color: Color, label: String, value: String) {
     }
 }
 
-/** Soft violet placeholder shapes in the layout of the real rows, never a spinner alone. */
+/** Soft violet shimmer shapes in the layout of the real rows, never a spinner alone. */
 @Composable
 fun SkeletonRows(n: Int = 4) {
-    val t = rememberInfiniteTransition(label = "skeleton")
-    val a by t.animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha")
-    val c = Clay.colors
+    val brush = shimmerBrush()
     Column(Modifier.semantics { contentDescription = "Loading" }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         repeat(n) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alpha(a)) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(c.violet1))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(brush))
                 Spacer(Modifier.width(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.width(160.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(c.violet1))
-                    Box(Modifier.width(100.dp).height(10.dp).clip(RoundedCornerShape(6.dp)).background(c.violet1))
+                    Box(Modifier.width(160.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(brush))
+                    Box(Modifier.width(100.dp).height(10.dp).clip(RoundedCornerShape(6.dp)).background(brush))
                 }
             }
         }

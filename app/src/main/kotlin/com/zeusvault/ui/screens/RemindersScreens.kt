@@ -99,7 +99,7 @@ object PayHandoff {
     /** Standard UPI payment link: your UPI app opens with payee and amount filled; you confirm with your UPI PIN. */
     fun upiUri(payee: String, name: String, amount: BigDecimal?, note: String): Uri = Uri.Builder().scheme("upi").authority("pay")
         .appendQueryParameter("pa", payee).appendQueryParameter("pn", name)
-        .apply { amount?.let { appendQueryParameter("am", it.setScale(2).toPlainString()) } }
+        .apply { amount?.let { appendQueryParameter("am", it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()) } }
         .appendQueryParameter("cu", "INR").appendQueryParameter("tn", note).build()
 
     fun upi(context: Context, app: AppContainer, d: DueItem, upiId: String): String? {
@@ -162,7 +162,7 @@ fun RemindersScreen() {
     }
 
     val timeText = "%d:%02d %s".format(((minute / 60) + 11) % 12 + 1, minute % 60, if (minute < 720) "AM" else "PM")
-    Screen("Reminders", "7 days ahead, then daily at $timeText", onBack = { nav.popBackStack() }, actions = {
+    Screen("Reminders", "7 days ahead, then daily at $timeText", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }, actions = {
         IconAction(ZIcons.Calendar, "Month view") { nav.navigate("calendar") }
         Spacer(Modifier.width(8.dp))
         IconAction(ZIcons.Plus, "Add your own reminder") { nav.navigate("reminder_new") }
@@ -220,6 +220,7 @@ fun RemindersScreen() {
 /** The booklet's payments and renewal calendar: the same list in month view. */
 @Composable
 fun CalendarScreen() {
+    val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
@@ -229,7 +230,7 @@ fun CalendarScreen() {
     val states by remember(s) { s.reminders.states() }.collectAsStateWithLifecycle(emptyList())
     val items = remember(records, custom, states, ym) { DueEngine.month(records, custom, ym, states) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
-    Screen("Payments", "Payments and renewals · ${Fmt.monthYear(ym)} · ${com.zeusvault.ui.components.plural(items.size, "due")}", onBack = { nav.popBackStack() }, actions = {
+    Screen("Payments", "Payments and renewals · ${Fmt.monthYear(ym)} · ${com.zeusvault.ui.components.plural(items.size, "due")}", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }, actions = {
         IconAction(ZIcons.Back, "Previous month") { ym = ym.minusMonths(1) }; Spacer(Modifier.width(6.dp))
         IconAction(ZIcons.Chevron, "Next month") { ym = ym.plusMonths(1) }
     }) {

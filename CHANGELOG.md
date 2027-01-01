@@ -2,6 +2,12 @@
 
 Newest first. Versions match `versionName` in `app/build.gradle.kts` and the GitHub release tags.
 
+## Unreleased
+- Check backups before restore and keep the original vault files until the replacement succeeds.
+- Refresh reminder lead times after edits and handle SMS permission changes during import.
+- Clear expired clipboard copies on return and shorten the screen-off grace period during hand-offs to one minute.
+- Add loading, error and retry components and update autofill, scanning, widgets and update checks.
+
 ## 1.5.0 (17 Dec 2026)
 - Mediclaim is a section of the Vault now (next to Insurance), no longer under Me.
 - Show or hide any Vault section from the sections button; hidden sections keep their records and stay

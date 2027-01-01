@@ -36,18 +36,22 @@ object OcrEngine {
     private suspend fun process(b: Bitmap): Text? = suspendCancellableCoroutine { cont ->
         runCatching {
             recognizer().process(InputImage.fromBitmap(b, 0))
-                .addOnSuccessListener { cont.resume(it) }.addOnFailureListener { cont.resume(null) }
-        }.onFailure { cont.resume(null) }
+                .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                .addOnCanceledListener { if (cont.isActive) cont.resume(null) }
+        }.onFailure { if (cont.isActive) cont.resume(null) }
     }
 
     /** Starts loading the model in the background; safe to call any number of times. */
     fun warmUp(scope: CoroutineScope): Deferred<Unit> = warm ?: synchronized(this) {
         warm ?: scope.async(Dispatchers.Default) {
-            runCatching {
-                val probe = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
-                process(probe)
+            val probe = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+            try {
+                val ok = runCatching { process(probe) != null }.getOrDefault(false)
+                if (ok) _ready.value = true
+            } finally {
+                probe.recycle()
             }
-            _ready.value = true
         }.also { warm = it }
     }
 

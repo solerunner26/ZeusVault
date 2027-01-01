@@ -43,7 +43,8 @@ sealed class ParseResult {
  * patterns, payee clean-up and category. No network, and the raw SMS is never stored.
  */
 object SmsParser {
-    private val OTP = Regex("(?i)\\b(otp|one[- ]time password|verification code|do not share)\\b")
+    private val OTP = Regex("(?i)\\b(otp|one[- ]time password|verification code)\\b")
+    private val OTP_SOFT = Regex("(?i)\\bdo not share\\b")
     private val PROMO = Regex("(?i)(offer|cashback upto|apply now|pre-approved|\\bwin\\b)")
     private val DEBIT_WORDS = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr)\\b")
     private val CREDIT_WORDS = Regex("(?i)\\b(credited|received|refund(?:ed)?|deposited|cr)\\b")
@@ -54,7 +55,7 @@ object SmsParser {
     private val UPI_ID = Regex("[a-z0-9.\\-_]{2,}@[a-z]{2,}", RegexOption.IGNORE_CASE)
     // Separators are required for numeric dates, so "card ending 4295" is never read as a date.
     private val DATE = Regex("\\b(\\d{1,2}[-/ ](?:\\d{1,2}|[A-Za-z]{3})[-/ ]\\d{2,4}|\\d{1,2}[A-Za-z]{3}\\d{2,4}|\\d{4}-\\d{2}-\\d{2})\\b")
-    private val REF = Regex("(?i)(?:upi ref(?:erence)?(?: no)?|ref ?no|refno|rrn|txn id|ref)[:.\\s]*([0-9A-Za-z]{6,22})")
+    private val REF = Regex("(?i)\\b(?:upi ref(?:erence)?(?: no)?|ref ?no|refno|rrn|txn id|ref)[:.\\s]*([0-9A-Za-z]{6,22})")
     private val BALANCE = Regex("(?i)(?:avl bal|available balance|bal)[:\\s.]*(?:rs\\.?|inr|₹)?\\s*([0-9,]+\\.?[0-9]*)")
     private val AVL_LIMIT = Regex("(?i)(?:avl|available)\\s*(?:cr(?:edit)?\\s*)?limit[-:\\s]*(?:is\\s*)?(?:rs\\.?|inr|₹)?\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
     private val CARD_PAYMENT = Regex("(?i)(payment|pymt).{0,40}(received|credited).{0,60}(credit card|card)|(received|credited).{0,30}payment.{0,40}card")
@@ -98,9 +99,11 @@ object SmsParser {
 
     fun isOtpOrNoise(body: String): String? {
         if (OTP.containsMatchIn(body)) return "otp"
-        if (NOT_A_TXN.containsMatchIn(body)) return "not a payment"
         val hasDir = DEBIT_WORDS.containsMatchIn(body) || CREDIT_WORDS.containsMatchIn(body)
-        if (PROMO.containsMatchIn(body) && !hasDir) return "promotion"
+        val hasConfirmedRef = REF.containsMatchIn(body)
+        if (OTP_SOFT.containsMatchIn(body) && !(hasDir && hasConfirmedRef)) return "otp"
+        if (NOT_A_TXN.containsMatchIn(body)) return "not a payment"
+        if (PROMO.containsMatchIn(body) && !hasConfirmedRef) return "promotion"
         if (!AMOUNT.containsMatchIn(body) && !AMOUNT_BARE.containsMatchIn(body)) return "no amount"
         return null
     }
@@ -146,9 +149,10 @@ object SmsParser {
             words.minOfOrNull { (w, _) -> kotlin.math.abs(w.range.first - a.range.first) } ?: Int.MAX_VALUE
         } ?: amountMatches.first()
         // Balance and limit amounts are never the transaction amount.
+        val balLimitRe = Regex("(?i)\\b(?:(?:avl|available)\\s*)?(?:bal(?:ance)?|limit)\\b")
         val txnAmount = amountMatches.filterNot { a ->
-            val before = body.substring(maxOf(0, a.range.first - 22), a.range.first).lowercase()
-            before.contains("bal") || before.contains("limit")
+            val before = body.substring(maxOf(0, a.range.first - 22), a.range.first)
+            balLimitRe.containsMatchIn(before)
         }.let { cands -> if (pick in cands) pick else cands.firstOrNull() ?: pick }
         val amount = money(txnAmount.groupValues[1]) ?: return ParseResult.Skipped("bad amount")
         val near = words.minByOrNull { (w, _) -> kotlin.math.abs(w.range.first - txnAmount.range.first) }?.second

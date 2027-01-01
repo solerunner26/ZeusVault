@@ -79,7 +79,9 @@ fun HomeScreen() {
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
+    val haptics = com.zeusvault.ui.theme.rememberHaptics()
     val scope = com.zeusvault.ui.components.rememberSafeScope()
+    var refreshing by remember { mutableStateOf(false) }
     val snacks = com.zeusvault.ui.components.LocalSnacks.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val today = remember { LocalDate.now() }
@@ -116,8 +118,19 @@ fun HomeScreen() {
     val lent = remember(list) { list?.let { MoneyLent.summary(it, today, people) } }
     val greeting = when (LocalTime.now().hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
 
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                haptics(com.zeusvault.ui.theme.Haptic.TICK)
+                scope.launch(Dispatchers.Main) { try { app.refreshAll() } finally { refreshing = false } }
+            }
+        },
+        modifier = Modifier.fillMaxSize().screenBackground(c),
+    ) {
     LazyColumn(
-        Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().testTag("screen_list"),
+        Modifier.fillMaxSize().statusBarsPadding().testTag("screen_list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -130,6 +143,7 @@ fun HomeScreen() {
                     Text(open.count { it.date <= today.plusDays(7) }.let { n -> if (n == 0) "Your vault is up to date" else "$n due this week" }, style = MaterialTheme.typography.headlineMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconAction(if (c.isDark) ZIcons.Moon else ZIcons.Sun, "Switch theme", tint = c.peach5) {
+                    haptics(com.zeusvault.ui.theme.Haptic.TICK)
                     scope.launch(Dispatchers.Main) { app.settings.update { it.copy(appearance = it.appearance.copy(mode = if (c.isDark) ThemeMode.LIGHT else ThemeMode.DARK)) } }
                 }
             }
@@ -142,7 +156,7 @@ fun HomeScreen() {
                     Text("Net worth", style = MaterialTheme.typography.titleSmall, color = c.onHero.copy(alpha = 0.9f), modifier = Modifier.weight(1f))
                     Box(Modifier.size(32.dp)) {
                         Icon(if (hide) ZIcons.EyeOff else ZIcons.Eye, if (hide) "Show amounts" else "Hide amounts", Modifier.size(20.dp).align(Alignment.Center)
-                            .then(Modifier.clickableNoRipple { scope.launch(Dispatchers.Main) { s.prefs.put("hide_amounts", if (hide) "0" else "1") } }), tint = c.onHero)
+                            .then(Modifier.clickableNoRipple { haptics(com.zeusvault.ui.theme.Haptic.TICK); scope.launch(Dispatchers.Main) { s.prefs.put("hide_amounts", if (hide) "0" else "1") } }), tint = c.onHero)
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -318,6 +332,7 @@ fun HomeScreen() {
                 }
             }
         }
+    }
     }
 }
 

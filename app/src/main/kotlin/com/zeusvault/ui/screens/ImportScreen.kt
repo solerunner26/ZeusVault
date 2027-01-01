@@ -111,7 +111,7 @@ fun ImportScreen() {
         } catch (e: SecurityException) {
             haptics(Haptic.ERROR); state = ImportState.Failed("Zeus Vault lost permission to read this file. Share it again.")
         } catch (e: Exception) {
-            android.util.Log.w("ZeusVault", "Import read failed", e)
+            android.util.Log.w("ZeusVault", "Import read failed: ${e.javaClass.simpleName}")
             haptics(Haptic.ERROR); state = ImportState.Failed("This file couldn't be read. It may be damaged or in a format Zeus Vault doesn't know.")
         }
     }

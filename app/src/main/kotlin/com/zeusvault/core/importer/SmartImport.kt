@@ -69,9 +69,25 @@ object TextExtract {
     private fun decodeScaled(context: Context, uri: Uri, maxSide: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide * 2) sample *= 2
-        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        val bmp = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val rotation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { inp ->
+                when (androidx.exifinterface.media.ExifInterface(inp).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)) {
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        }.getOrDefault(0f)
+        if (rotation == 0f) return bmp
+        val m = android.graphics.Matrix().apply { postRotate(rotation) }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also { if (it !== bmp) bmp.recycle() }
     }
 
     private suspend fun pdfText(context: Context, uri: Uri, onStep: (String) -> Unit): String {
@@ -96,13 +112,23 @@ object TextExtract {
                 for (i in 0 until pages) {
                     onStep("Reading page ${i + 1} of $pages")
                     val bmp = r.openPage(i).use { page ->
-                        val scale = 1800f / maxOf(page.width, page.height)
-                        Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888).also { b ->
+                        val maxDim = maxOf(page.width, page.height)
+                        if (maxDim <= 0) return@use null
+                        val scale = 1800f / maxDim
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
                             b.eraseColor(Color.WHITE)
                             page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         }
                     }
-                    out.append(com.zeusvault.ui.screens.ocr(bmp)?.text ?: "").append('\n')
+                    if (bmp != null) {
+                        try {
+                            out.append(com.zeusvault.ui.screens.ocr(bmp)?.text ?: "").append('\n')
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
                 }
                 out.toString()
             }
@@ -113,11 +139,25 @@ object TextExtract {
     internal fun docxText(context: Context, uri: Uri): String =
         context.contentResolver.openInputStream(uri)?.use { docxText(it) } ?: ""
 
+    private const val MAX_DOCX_XML_BYTES = 16 * 1024 * 1024
+
     internal fun docxText(input: java.io.InputStream): String {
         ZipInputStream(input).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                if (e.name == "word/document.xml") return xmlToText(zip.readBytes().decodeToString())
+                if (e.name == "word/document.xml") {
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = zip.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_DOCX_XML_BYTES) throw ImportProblem("This Word file is too large to read safely.")
+                        out.write(buf, 0, n)
+                    }
+                    return xmlToText(out.toByteArray().decodeToString())
+                }
             }
         }
         throw ImportProblem("This Word file looks damaged.")
@@ -126,6 +166,8 @@ object TextExtract {
     internal fun xmlToText(xml: String): String = xml
         .replace(Regex("</w:p>"), "\n").replace(Regex("<w:(tab|br)\\b[^>]*/>"), " ")
         .replace(Regex("<[^>]+>"), "")
+        .replace(Regex("&#x([0-9a-fA-F]+);")) { m -> m.groupValues[1].toIntOrNull(16)?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: m.value }
+        .replace(Regex("&#([0-9]+);")) { m -> m.groupValues[1].toIntOrNull()?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: m.value }
         .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
         .lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
 }
@@ -137,7 +179,11 @@ object ImportSaver {
     /** Already in the vault? Matched by card last 4, account number, login name + user, UPI ID, or the same ID number. */
     fun alreadyThere(f: DocumentReader.Found, all: List<VaultRecord>): Boolean = when {
         f.toProfile -> all.firstOrNull { it.type.id == "my_profile" }?.get(f.fields.keys.first())?.let { it.equals(f.fields.values.first(), ignoreCase = true) } == true
-        f.typeId == "credit_card" || f.typeId == "debit_card" -> all.any { it.type.id == f.typeId && it["last4"] == f.fields["last4"] }
+        f.typeId == "credit_card" || f.typeId == "debit_card" -> all.any {
+            it.type.id == f.typeId && it["last4"] == f.fields["last4"] &&
+                (f.fields["bank"].isNullOrBlank() || it["bank"].isNullOrBlank() ||
+                    com.zeusvault.core.brand.Brands.match(it["bank"])?.key == com.zeusvault.core.brand.Brands.match(f.fields["bank"])?.key)
+        }
         f.typeId == "bank_account" -> all.any { it.type.id == "bank_account" && it["account_no"] == f.fields["account_no"] }
         f.typeId == "login" -> all.any { it.type.id == "login" && it["name"].equals(f.fields["name"], true) && it["username"] == f.fields["username"] }
         f.typeId == "upi_id" -> all.any { it.type.id == "upi_id" && it["upi"].equals(f.fields["upi"], true) }

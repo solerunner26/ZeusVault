@@ -16,12 +16,14 @@ import java.io.ByteArrayOutputStream
  */
 object ShareDoc {
     private val FOUR = Regex("^\\d{4}$")
+    private val EIGHT = Regex("^\\d{8}$")
     private val LONG = Regex("^\\d{12}$|^\\d{16}$")
+    private val HYP_LONG = Regex("^\\d{4}-\\d{4}-\\d{4}(?:-\\d{4})?$")
 
     /**
-     * Where the Aadhaar number (12 digits, as 4+4+4) and the Virtual ID (16 digits) are printed:
-     * everything but the last 4 digits, the way UIDAI's own masked Aadhaar shows it.
-     * Works on OCR word boxes: [words] are (text, box) in reading order, line by line.
+     * Where the Aadhaar number (12 digits, as 4+4+4, 4-4-4-4, 8+4, or joined) and the Virtual ID (16 digits)
+     * are printed: everything but the last 4 digits, the way UIDAI's own masked Aadhaar shows it.
+     * Works on OCR word boxes: [lines] are (text, box) in reading order, line by line.
      */
     fun idBoxes(lines: List<List<Pair<String, Rect>>>): List<RectF> {
         val out = mutableListOf<RectF>()
@@ -29,18 +31,25 @@ object ShareDoc {
             var i = 0
             while (i < els.size) {
                 val t = els[i].first
-                if (FOUR.matches(t)) {
-                    var j = i
-                    while (j < els.size && FOUR.matches(els[j].first)) j++
-                    if (j - i == 3 || j - i == 4) (i until j - 1).forEach { k -> out += RectF(els[k].second) }
-                    i = j
-                } else {
-                    if (LONG.matches(t)) {
-                        val r = els[i].second
-                        val keep = r.width() * 4f / t.length
-                        out += RectF(r.left.toFloat(), r.top.toFloat(), r.right - keep, r.bottom.toFloat())
+                val digits = t.filter { it.isDigit() }
+                when {
+                    FOUR.matches(t) -> {
+                        var j = i
+                        while (j < els.size && FOUR.matches(els[j].first)) j++
+                        if (j - i == 3 || j - i == 4) (i until j - 1).forEach { k -> out += RectF(els[k].second) }
+                        i = j
                     }
-                    i++
+                    EIGHT.matches(t) && i + 1 < els.size && FOUR.matches(els[i + 1].first) -> {
+                        out += RectF(els[i].second)
+                        i += 2
+                    }
+                    LONG.matches(t) || HYP_LONG.matches(t) -> {
+                        val r = els[i].second
+                        val keep = r.width() * 4f / digits.length
+                        out += RectF(r.left.toFloat(), r.top.toFloat(), r.right - keep, r.bottom.toFloat())
+                        i++
+                    }
+                    else -> i++
                 }
             }
         }
@@ -69,13 +78,19 @@ object ShareDoc {
 
     /** All pages stacked into one image, same width, with a small white gap. */
     fun combine(pages: List<Bitmap>, width: Int = 1400): Bitmap {
-        val scaled = pages.map { p -> Bitmap.createScaledBitmap(p, width, (p.height * width.toFloat() / p.width).toInt().coerceAtLeast(1), true) }
+        val valid = pages.filter { it.width > 0 && it.height > 0 }
+        if (valid.isEmpty()) return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val scaled = valid.map { p -> Bitmap.createScaledBitmap(p, width, (p.height * width.toFloat() / p.width).toInt().coerceAtLeast(1), true) }
         val gap = 40
         val out = Bitmap.createBitmap(width + gap * 2, scaled.sumOf { it.height } + gap * (scaled.size + 1), Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawColor(Color.WHITE)
         var y = gap.toFloat()
-        scaled.forEach { c.drawBitmap(it, gap.toFloat(), y, null); y += it.height + gap }
+        try {
+            scaled.forEach { c.drawBitmap(it, gap.toFloat(), y, null); y += it.height + gap }
+        } finally {
+            scaled.forEachIndexed { idx, s -> if (s !== valid[idx]) s.recycle() }
+        }
         return out
     }
 

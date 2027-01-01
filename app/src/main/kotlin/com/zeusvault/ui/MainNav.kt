@@ -44,7 +44,19 @@ fun MainNav() {
     val pending by app.pendingRoute.collectAsStateWithLifecycle()
     // Tab badges: overdue dues on Home, SMS expenses the parser wasn't sure about on Expenses.
     val session = LocalSession.current
-    val overdue by androidx.compose.runtime.remember(session) { session.reminders.dues(java.time.LocalDate.now()) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val todayState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.LocalDate.now()) }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val now = java.time.LocalDate.now()
+                if (todayState.value != now) todayState.value = now
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val overdue by androidx.compose.runtime.remember(session, todayState.value) { session.reminders.dues(todayState.value) }
         .collectAsStateWithLifecycle(emptyList())
     val toReview by androidx.compose.runtime.remember(session) { session.expenses.needsReview() }.collectAsStateWithLifecycle(emptyList())
     val badges = mapOf("home" to overdue.count { it.status == com.zeusvault.core.domain.DueStatus.OVERDUE }, "expenses" to toReview.size)

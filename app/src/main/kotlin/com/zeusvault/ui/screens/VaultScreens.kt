@@ -126,6 +126,7 @@ fun routeFor(c: Category) = when (c) {
 /** Grid of the categories, each with an icon, a record count and a soft progress ring for the booklet checklist. */
 @Composable
 fun VaultScreen() {
+    val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
@@ -156,7 +157,7 @@ fun VaultScreen() {
     val healthCount = list?.count { it.type.id == "health_insurance" || it.type.id == "health_claim" } ?: 0
     fun countKey(k: String) = if (k == VaultOrder.MEDICLAIM) healthCount else Category.valueOf(k).let { count(it) }
     val visible = tiles.filter { it !in hidden }
-    Screen("Vault", list?.let { "${plural(it.size, "record")} in ${visible.size + 1} sections" } ?: "Opening your vault…", actions = {
+    Screen("Vault", list?.let { "${plural(it.size, "record")} in ${visible.size + 1} sections" } ?: "Opening your vault…", onRefresh = { app.refreshAll() }, actions = {
         IconAction(if (reordering) ZIcons.Check else ZIcons.Filter, if (reordering) "Done" else "Arrange and hide sections") { reordering = !reordering }
         Spacer(Modifier.width(8.dp))
         IconAction(ZIcons.Plus, "Add a record") { nav.navigate("add") }
@@ -281,6 +282,7 @@ private val planningPages = listOf(
 
 @Composable
 fun CategoryScreen(cat: Category) {
+    val app = LocalApp.current
     val s = LocalSession.current
     val nav = LocalNav.current
     val c = Clay.colors
@@ -292,7 +294,7 @@ fun CategoryScreen(cat: Category) {
     val withFiles = remember(files) { files.mapNotNull { it.recordId }.toSet() }
     val list = records
     if (cat == Category.EDUCATION) { EducationScreen(list, people, files); return }
-    Screen(cat.title, "${plural(list?.size ?: 0, "record")} · ${cat.blurb}", onBack = { nav.popBackStack() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
+    Screen(cat.title, "${plural(list?.size ?: 0, "record")} · ${cat.blurb}", onBack = { nav.popBackStack() }, onRefresh = { app.refreshAll() }, actions = { IconAction(ZIcons.Plus, "Add to ${cat.title}") { nav.navigate("add/${cat.name}") } }) {
         if (cat == Category.PLANNING) {
             planningPages.groupBy { it.first }.forEach { (group, pages) ->
                 item { SectionHeader(group) }
@@ -791,6 +793,10 @@ fun RecordEdit(typeId: String, id: Long, prefill: String?) {
             storedSecrets = s.db.secrets().forRecord(id).map { it.fieldKey }.toSet()
         } else {
             parsePrefill(prefill).forEach { (k, v) -> if (type.field(k)?.secret == true) secretValues[k] = v else values[k] = v }
+            if (typeId == "login") app.pendingGeneratedPassword.value?.let { pw ->
+                secretValues["password"] = pw
+                app.pendingGeneratedPassword.value = null
+            }
             // A new record made while a family member's profile is open belongs to them.
             Profiles.ownerKey(type)?.let { k -> if (values[k].isNullOrBlank()) s.prefs.get(Profiles.ACTIVE)?.takeIf { it.isNotBlank() }?.let { values[k] = it } }
         }

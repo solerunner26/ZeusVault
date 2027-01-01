@@ -84,7 +84,10 @@ class DeviceSettings(private val context: Context) {
     }
 
     private fun minutes(t: LocalTime) = t.hour * 60 + t.minute
-    private fun time(m: Int) = LocalTime.of(m / 60, m % 60)
+    private fun time(m: Int): LocalTime {
+        val clamped = m.coerceIn(0, 24 * 60 - 1)
+        return LocalTime.of(clamped / 60, clamped % 60)
+    }
 
     private fun read(p: Preferences) = Settings(
         appearance = AppearanceSettings(
@@ -120,13 +123,18 @@ class DeviceSettings(private val context: Context) {
         permissionsAsked = p[K.permsAsked] ?: false,
     )
 
-    val flow: Flow<Settings> = context.store.data.map(::read)
+    @Volatile private var cached: Settings? = null
+
+    val flow: Flow<Settings> = context.store.data.map { p -> read(p).also { cached = it } }
     suspend fun current(): Settings = flow.first()
-    fun blocking(): Settings = runBlocking { current() }
+    /** Returns the latest in-memory snapshot when already loaded so UI/main-thread callers avoid blocking. */
+    fun cachedOrDefault(): Settings = cached ?: Settings()
+    fun blocking(): Settings = cached ?: runBlocking { current() }
 
     suspend fun update(f: (Settings) -> Settings) {
         context.store.edit { p ->
             val n = f(read(p))
+            cached = n
             p[K.mode] = n.appearance.mode.name
             p[K.lightFrom] = minutes(n.appearance.lightFrom)
             p[K.darkFrom] = minutes(n.appearance.darkFrom)
@@ -169,5 +177,8 @@ class DeviceSettings(private val context: Context) {
             set(v) { runBlocking { context.store.edit { it[K.lockedUntil] = v } } }
     }
 
-    suspend fun clearAll() { context.store.edit { it.clear() } }
+    suspend fun clearAll() {
+        cached = Settings()
+        context.store.edit { it.clear() }
+    }
 }

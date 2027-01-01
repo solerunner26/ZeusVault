@@ -325,12 +325,11 @@ fun PhotoAvatar(photo: ByteArray?, name: String, size: Int, onCamera: () -> Unit
             androidx.compose.material3.Icon(ZIcons.Camera, null, Modifier.size((size * 0.17f).dp), tint = androidx.compose.ui.graphics.Color.White)
         }
     }
-    if (open) ModalBottomSheet(onDismissRequest = { open = false }, containerColor = c.background) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(if (photo == null) "Add a photo" else "Change photo", style = MaterialTheme.typography.titleLarge, color = c.text)
-            Spacer(Modifier.height(6.dp))
-            RecordRow("Take a photo", "Use the camera", icon = ZIcons.Camera, onClick = { open = false; onCamera() })
-            RecordRow("Choose from gallery", "Pick a photo on this phone", icon = ZIcons.Image, onClick = { open = false; onGallery() })
-        }
+    if (open) com.zeusvault.ui.components.ClayBottomSheet(
+        onDismiss = { open = false },
+        title = if (photo == null) "Add a photo" else "Change photo",
+    ) {
+        RecordRow("Take a photo", "Use the camera", icon = ZIcons.Camera, onClick = { open = false; onCamera() })
+        RecordRow("Choose from gallery", "Pick a photo on this phone", icon = ZIcons.Image, onClick = { open = false; onGallery() })
     }
 }

@@ -57,7 +57,8 @@ object PdfWriter {
             w.decorate(masked)
             if (password != null) {
                 val perms = AccessPermission().apply { setCanModify(false); setCanExtractContent(false) }
-                val policy = StandardProtectionPolicy(password + "#owner" + System.nanoTime(), password, perms)
+                val ownerPw = com.zeusvault.core.crypto.Crypto.randomBytes(16).joinToString("") { "%02x".format(it) }
+                val policy = StandardProtectionPolicy(ownerPw, password, perms)
                 policy.encryptionKeyLength = 256
                 pdf.protect(policy)
             }
@@ -92,7 +93,11 @@ object PdfWriter {
                     px[i] = (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
                 }
                 val b = android.graphics.Bitmap.createBitmap(px, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
-                JPEGFactory.createFromImage(pdf, b, 0.9f)
+                try {
+                    JPEGFactory.createFromImage(pdf, b, 0.9f)
+                } finally {
+                    b.recycle()
+                }
             }
         }
         /** The font file has one weight, so headings are drawn with a thin outline to make them bold. */
@@ -157,12 +162,23 @@ object PdfWriter {
         fun text(f: PDFont, size: Float, x: Float, s: String, color: FloatArray = TEXT, heavy: Boolean = false) = textAt(f, size, x, y, s, color, heavy)
 
         fun wrap(f: PDFont, size: Float, s: String, maxW: Float): List<String> {
+            fun fits(t: String) = (runCatching { f.getStringWidth(t) }.getOrDefault(0f) / 1000 * size) <= maxW
             val lines = mutableListOf<String>()
             safe(f, s).split('\n').forEach { para ->
                 var cur = ""
                 for (w in para.split(' ')) {
                     val t = if (cur.isEmpty()) w else "$cur $w"
-                    if (f.getStringWidth(t) / 1000 * size > maxW && cur.isNotEmpty()) { lines += cur; cur = w } else cur = t
+                    if (!fits(t) && cur.isNotEmpty()) { lines += cur; cur = "" }
+                    if (!fits(w)) {
+                        var piece = ""
+                        for (ch in w) {
+                            if (piece.isNotEmpty() && !fits(piece + ch)) { lines += piece; piece = ch.toString() }
+                            else piece += ch
+                        }
+                        cur = piece
+                    } else {
+                        cur = if (cur.isEmpty()) w else "$cur $w"
+                    }
                 }
                 lines += cur
             }
@@ -224,15 +240,20 @@ object PdfWriter {
 
         fun image(bytes: ByteArray) {
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
-            val img = JPEGFactory.createFromImage(pdf, bmp, 0.85f)
-            val maxW = width * 0.7f
-            val h = minOf(maxW * bmp.height / bmp.width, pageH - MARGIN * 2 - 100f)
-            val w = h * bmp.width / bmp.height
-            ensure(h + 16)
-            y -= h
-            cs!!.drawImage(img, MARGIN + 11, y, w, h)
-            stroke(LINE_C); cs!!.setLineWidth(0.8f); cs!!.addRect(MARGIN + 11, y, w, h); cs!!.stroke()
-            y -= 14f
+            try {
+                if (bmp.width <= 0 || bmp.height <= 0) return
+                val img = JPEGFactory.createFromImage(pdf, bmp, 0.85f)
+                val maxW = width * 0.7f
+                val h = minOf(maxW * bmp.height / bmp.width, pageH - MARGIN * 2 - 100f)
+                val w = h * bmp.width / bmp.height
+                ensure(h + 16)
+                y -= h
+                cs!!.drawImage(img, MARGIN + 11, y, w, h)
+                stroke(LINE_C); cs!!.setLineWidth(0.8f); cs!!.addRect(MARGIN + 11, y, w, h); cs!!.stroke()
+                y -= 14f
+            } finally {
+                bmp.recycle()
+            }
         }
 
         fun gap() { y -= 12f }

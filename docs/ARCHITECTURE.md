@@ -99,7 +99,12 @@ notification choices, update checks, one-time prompts. Settings travel inside ba
 - **Database**: SQLCipher keyed with the vault key, open only while unlocked.
 - **Locking** (`core/session/AutoLock.kt`): after the chosen idle time, when the app leaves the
   screen, and at once on screen off. Hand-offs to other apps (camera, file picker, settings, payment
-  apps) set `autoLock.suspended = true` for one trip out, at most 10 minutes.
+  apps) set `autoLock.suspended = true` for one trip out, at most 10 minutes. Screen off still
+  locks after the first minute of a hand-off. Returning clears expired clipboard copies.
+- **Restore** (`core/backup/BackupOps.kt`): check the sealed field key and database integrity,
+  stage attachments, then close the vault. Move the database, attachments and key file aside
+  during replacement. On failure, undo the moves in reverse order. A leftover recovery copy
+  blocks replacement of its corresponding file or directory.
 - **While locked**: widgets, alarms and the lock screen read `AmbientStore` (a small cache under its
   own Keystore key, no account numbers). Things that happen while locked (a bank SMS, "Mark paid" on
   a notice) are sealed into the `Inbox` with the vault's public key and applied at the next unlock.

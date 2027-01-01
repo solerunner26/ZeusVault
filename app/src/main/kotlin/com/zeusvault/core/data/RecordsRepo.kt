@@ -67,8 +67,12 @@ class RecordsRepo(
 
     suspend fun nextRefCode(typeId: String): String {
         val type = Registry.type(typeId)
-        val n = dao.allOnce().count { Registry.find(it.typeId)?.code == type.code } + 1
-        return "${type.code} ${"%02d".format(n)}"
+        val prefix = "${type.code} "
+        val maxExisting = dao.allOnce()
+            .filter { Registry.find(it.typeId)?.code == type.code }
+            .mapNotNull { it.refCode?.removePrefix(prefix)?.trim()?.toIntOrNull() }
+            .maxOrNull() ?: 0
+        return "${type.code} ${"%02d".format(maxExisting + 1)}"
     }
 
     /** Fills in what the plan derives automatically: card last 4 and network, PPF maturity, ELSS lock-in. */
@@ -140,7 +144,11 @@ class RecordsRepo(
         val people = peopleOf(records)
         records.filter { it.type.id == "upi_id" }.forEach { r ->
             val (f, _) = derive(r.type.id, r.fields, emptyMap(), people, records)
-            dao.get(r.id)?.let { e -> dao.update(e.copy(fieldsJson = VaultRecord.encodeFields(f), subtitle = r.type.subtitleFor(f, people))) }
+            dao.get(r.id)?.let { e ->
+                val newTitle = r.type.titleFor(f, people)
+                dao.update(e.copy(fieldsJson = VaultRecord.encodeFields(f), title = newTitle, subtitle = r.type.subtitleFor(f, people)))
+                index(e.id, e.category, newTitle, f, RecordDraft(e.id, e.typeId, f, notes = e.notes, docLocation = e.docLocation, tags = e.tags, refCode = e.refCode), people)
+            }
         }
     }
 
@@ -202,7 +210,8 @@ class RecordsRepo(
         s.attachments.forEach { db.attachments().insert(it.copy(recordId = id)) }
         val type = Registry.type(s.record.typeId)
         val people = peopleOf(allOnce())
-        index(id, s.record.category, s.record.title, VaultRecord.decodeFields(s.record.fieldsJson), RecordDraft(id, type.id, VaultRecord.decodeFields(s.record.fieldsJson), notes = s.record.notes), people)
+        val decoded = VaultRecord.decodeFields(s.record.fieldsJson)
+        index(id, s.record.category, s.record.title, decoded, RecordDraft(id, type.id, decoded, docLocation = s.record.docLocation, notes = s.record.notes, tags = s.record.tags, refCode = s.record.refCode), people)
         db.changeLog().insert(ChangeLogEntity(time = clock(), recordId = id, recordTitle = s.record.title, action = "RESTORED", summary = "Delete undone"))
     }
 
@@ -218,8 +227,12 @@ class RecordsRepo(
         val f = VaultRecord.decodeFields(e.fieldsJson).toMutableMap().apply { put(key, value) }
         val type = Registry.type(e.typeId)
         val people = peopleOf(allOnce())
-        dao.update(e.copy(fieldsJson = VaultRecord.encodeFields(f), title = type.titleFor(f, people), subtitle = type.subtitleFor(f, people), updatedAt = clock()))
-        db.changeLog().insert(ChangeLogEntity(time = clock(), recordId = id, recordTitle = e.title, action = "UPDATED", summary = "${type.field(key)?.label ?: key} updated"))
+        val newTitle = type.titleFor(f, people)
+        val newSubtitle = type.subtitleFor(f, people)
+        dao.update(e.copy(fieldsJson = VaultRecord.encodeFields(f), title = newTitle, subtitle = newSubtitle, updatedAt = clock()))
+        index(id, e.category, newTitle, f, RecordDraft(id, e.typeId, f, docLocation = e.docLocation, notes = e.notes, tags = e.tags, refCode = e.refCode), people)
+        db.changeLog().insert(ChangeLogEntity(time = clock(), recordId = id, recordTitle = newTitle, action = "UPDATED", summary = "${type.field(key)?.label ?: key} updated"))
+        if (e.typeId == "bank_account") refreshDependents()
     }
 
     suspend fun togglePin(id: Long) { dao.get(id)?.let { dao.update(it.copy(pinned = !it.pinned)) } }
@@ -237,7 +250,7 @@ class RecordsRepo(
     suspend fun search(query: String, picks: Map<String, Int> = emptyMap()): List<SearchHit> {
         val tokens = query.lowercase().split(Regex("[^\\p{L}\\p{N}@.]+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
-        val q = tokens.joinToString(" ") { "${it.replace("\"", "")}*" }
+        val q = tokens.joinToString(" ") { "\"${it.replace("\"", "")}\"*" }
         var rows = runCatching { db.search().match(q) }.getOrDefault(emptyList())
         if (rows.isEmpty()) rows = db.search().all().filter { com.zeusvault.core.smart.Smart.fuzzyMatch(tokens.joinToString(" "), it.title + " " + it.body) }
         return rows.sortedByDescending { picks[it.ref] ?: 0 }.map { s ->

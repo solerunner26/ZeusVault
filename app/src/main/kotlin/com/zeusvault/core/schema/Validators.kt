@@ -94,6 +94,7 @@ object Validators {
     private val verhoeffInv = intArrayOf(0, 4, 3, 2, 1, 5, 6, 7, 8, 9)
 
     fun verhoeffValid(num: String): Boolean {
+        if (num.isEmpty() || !num.all { it.isDigit() }) return false
         var c = 0
         num.reversed().forEachIndexed { i, ch -> c = verhoeffD[c][verhoeffP[i % 8][ch - '0']] }
         return c == 0

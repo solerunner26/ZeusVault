@@ -31,15 +31,19 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun search(): SearchDao
 
     companion object {
-        private var loaded = false
+        @Volatile private var loaded = false
 
         fun fileName(slot: String) = "vault_$slot.db"
 
         /** SQLCipher (AES-256, per-page HMAC), opened with the vault key only while unlocked. */
         fun open(context: Context, slot: String, key: ByteArray): VaultDatabase {
             if (!loaded) {
-                System.loadLibrary("sqlcipher")
-                loaded = true
+                synchronized(this) {
+                    if (!loaded) {
+                        System.loadLibrary("sqlcipher")
+                        loaded = true
+                    }
+                }
             }
             return Room.databaseBuilder(context, VaultDatabase::class.java, fileName(slot))
                 .openHelperFactory(SupportOpenHelperFactory(rawKey(key)))

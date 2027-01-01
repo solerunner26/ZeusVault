@@ -336,9 +336,15 @@ fun SecurityScreen() {
                     auth.request("Confirm it's you") { u ->
                         u ?: return@request
                         scope.launch(Dispatchers.Default) {
-                            app.keys.rewrapPin(u, newPin)
-                            Crypto.wipe(u.vaultKey); u.wipeFieldKey()
-                            app.settings.update { it.copy(pinLength = newPin.length) }
+                            val changedPin = newPin
+                            try {
+                                app.keys.rewrapPin(u, changedPin)
+                                if (u.slot == com.zeusvault.core.crypto.Slot.MAIN) {
+                                    app.settings.update { it.copy(pinLength = changedPin.length) }
+                                }
+                            } finally {
+                                Crypto.wipe(u.vaultKey); u.wipeFieldKey()
+                            }
                             withContext(Dispatchers.Main) { changing = false; newPin = ""; snacks.show("PIN changed") }
                         }
                     }
@@ -403,6 +409,7 @@ fun BackupScreen() {
     val snacks = LocalSnacks.current
     val context = LocalContext.current
     val c = Clay.colors
+    val haptics = com.zeusvault.ui.theme.rememberHaptics()
     val scope = com.zeusvault.ui.components.rememberSafeScope()
     val settings by app.settings.flow.collectAsStateWithLifecycle(null)
     var method by remember { mutableStateOf(BackupFormat.Method.PHRASE) }
@@ -416,15 +423,21 @@ fun BackupScreen() {
         val bytes = pending
         pending = null
         if (uri == null || bytes == null) return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
-            .onSuccess {
-                scope.launch(Dispatchers.Main) { app.settings.update { it.copy(lastBackupAt = System.currentTimeMillis()) } }
-                done = "Encrypted, ${"%.1f".format(bytes.size / 1_048_576.0)} MB"
-            }.onFailure { snacks.show("Could not save the file") }
+        scope.launch(Dispatchers.Main) {
+            withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("No output stream") } }
+                .onSuccess {
+                    haptics(com.zeusvault.ui.theme.Haptic.SUCCESS)
+                    app.settings.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
+                    done = "Encrypted, ${"%.1f".format(bytes.size / 1_048_576.0)} MB"
+                }.onFailure { haptics(com.zeusvault.ui.theme.Haptic.ERROR); snacks.error("Could not save the file") }
+        }
     }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val t = csvText; csvText = null
-        if (uri != null && t != null) runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(t.toByteArray()) } }.onSuccess { snacks.show("CSV saved") }
+        if (uri != null && t != null) scope.launch(Dispatchers.Main) {
+            withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(t.toByteArray()) } } }
+                .onSuccess { snacks.show("CSV saved") }
+        }
     }
     Screen("Backup and export", settings?.lastBackupAt?.takeIf { it > 0 }?.let { "Last backup ${Fmt.full(it.toLocalDate())}" } ?: "No backup yet", onBack = { nav.popBackStack() }) {
         done?.let { item { SuccessState("Backup done", "$it. Keep the file somewhere safe: a folder, a USB drive or Google Drive.", "OK") { done = null } } }
@@ -438,24 +451,38 @@ fun BackupScreen() {
                     secret = method == BackupFormat.Method.PASSWORD, singleLine = method == BackupFormat.Method.PASSWORD)
                 Spacer(Modifier.height(10.dp))
                 if (busy) ProgressCard("Encrypting backup", 0, 0, "Your files are being sealed on this phone")
-                else ClayButton("Create backup", enabled = secret.isNotBlank()) {
-                    val secretBytes = if (method == BackupFormat.Method.PHRASE) {
-                        val words = app.phrases.normalise(secret)
-                        if (!app.keys.phraseMatches(words, app.phrases)) { snacks.show("Those aren't this vault's recovery words"); return@ClayButton }
-                        app.phrases.toEntropy(words)!!
-                    } else {
-                        if (secret.length < 12) { snacks.show("Use at least 12 characters"); return@ClayButton }
-                        secret.toByteArray()
-                    }
-                    auth.request("Create a backup") { u ->
-                        u ?: return@request
-                        busy = true
-                        scope.launch(Dispatchers.Main) {
-                            runCatching { BackupOps.create(app, u, secretBytes, method) }
-                                .onSuccess { pending = it; app.autoLock.suspended = true; save.launch("ZeusVault-${LocalDate.now()}.uvault") }
-                                .onFailure { snacks.show("Backup failed: ${it.message}") }
-                            Crypto.wipe(u.vaultKey); u.wipeFieldKey(); Crypto.wipe(secretBytes)
-                            busy = false; secret = ""
+                else ClayButton("Create backup", enabled = !busy && secret.isNotBlank(), busy = busy) {
+                    val rawSecret = secret
+                    val chosenMethod = method
+                    busy = true
+                    scope.launch(Dispatchers.Main) {
+                        val secretBytes = withContext(Dispatchers.Default) {
+                            if (chosenMethod == BackupFormat.Method.PHRASE) {
+                                val words = app.phrases.normalise(rawSecret)
+                                if (!app.keys.phraseMatches(words, app.phrases)) null else app.phrases.toEntropy(words)
+                            } else {
+                                if (rawSecret.length < 12) null else rawSecret.toByteArray()
+                            }
+                        }
+                        if (secretBytes == null) {
+                            busy = false
+                            snacks.show(if (chosenMethod == BackupFormat.Method.PHRASE) "Those aren't this vault's recovery words" else "Use at least 12 characters")
+                            return@launch
+                        }
+                        busy = false
+                        auth.request("Create a backup") { u ->
+                            if (u == null) { Crypto.wipe(secretBytes); return@request }
+                            busy = true
+                            scope.launch(Dispatchers.Main) {
+                                try {
+                                    runCatching { BackupOps.create(app, u, secretBytes, chosenMethod) }
+                                        .onSuccess { pending = it; app.autoLock.suspended = true; save.launch("ZeusVault-${LocalDate.now()}.uvault") }
+                                        .onFailure { snacks.show("Backup failed: ${it.message}") }
+                                } finally {
+                                    Crypto.wipe(u.vaultKey); u.wipeFieldKey(); Crypto.wipe(secretBytes)
+                                    busy = false; secret = ""
+                                }
+                            }
                         }
                     }
                 }
@@ -494,7 +521,10 @@ fun BackupScreen() {
 }
 
 object CsvExport {
-    private fun esc(v: String) = if (v.any { it == ',' || it == '"' || it == '\n' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+    private fun esc(v: String): String {
+        val safe = if (v.isNotEmpty() && v[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) "'$v" else v
+        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
+    }
 
     fun category(records: List<com.zeusvault.core.domain.VaultRecord>, people: Map<String, String>): String {
         val sb = StringBuilder()
@@ -564,6 +594,8 @@ fun DecoyScreen() {
     val snacks = LocalSnacks.current
     val c = Clay.colors
     val scope = com.zeusvault.ui.components.rememberSafeScope()
+    val decoySettings by app.settings.flow.collectAsStateWithLifecycle(app.settings.cachedOrDefault())
+    val pinLen = decoySettings.pinLength
     var has by remember { mutableStateOf(app.keys.hasDecoy()) }
     var decoyPin by remember { mutableStateOf("") }
     var mainPin by remember { mutableStateOf("") }
@@ -586,10 +618,10 @@ fun DecoyScreen() {
         } else item {
             ClayCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClayField("Decoy PIN (4 digits)", decoyPin, { decoyPin = it.filter(Char::isDigit).take(app.settings.blocking().pinLength) }, keyboard = KeyboardType.NumberPassword, secret = true,
-                        error = PinPolicy.problem(decoyPin).takeIf { decoyPin.length == app.settings.blocking().pinLength })
+                    ClayField("Decoy PIN ($pinLen digits)", decoyPin, { decoyPin = it.filter(Char::isDigit).take(pinLen) }, keyboard = KeyboardType.NumberPassword, secret = true,
+                        error = PinPolicy.problem(decoyPin).takeIf { decoyPin.length == pinLen })
                     ClayField("Your real PIN, to confirm", mainPin, { mainPin = it.filter(Char::isDigit).take(6) }, keyboard = KeyboardType.NumberPassword, secret = true)
-                    ClayButton(if (busy) "Setting up…" else "Turn on decoy PIN", enabled = !busy && decoyPin.length == app.settings.blocking().pinLength && PinPolicy.problem(decoyPin) == null && mainPin.length >= 4) {
+                    ClayButton(if (busy) "Setting up…" else "Turn on decoy PIN", enabled = !busy && decoyPin.length == pinLen && PinPolicy.problem(decoyPin) == null && mainPin.length >= 4, busy = busy) {
                         busy = true
                         scope.launch(Dispatchers.Main) {
                             val ok = app.freshWithPin(mainPin)?.let { u -> Crypto.wipe(u.vaultKey); u.wipeFieldKey(); app.setUpDecoy(decoyPin, mainPin) } ?: false
@@ -602,7 +634,13 @@ fun DecoyScreen() {
             }
         }
     }
-    if (confirmRemove) ConfirmDialog("Erase the decoy vault?", "The decoy PIN stops working and its records are erased.", "Erase", onConfirm = { app.removeDecoy(); has = false; confirmRemove = false }, onDismiss = { confirmRemove = false })
+    if (confirmRemove) ConfirmDialog("Erase the decoy vault?", "The decoy PIN stops working and its records are erased.", "Erase", onConfirm = {
+        confirmRemove = false
+        scope.launch(Dispatchers.Main) {
+            withContext(Dispatchers.IO) { app.removeDecoy() }
+            has = false
+        }
+    }, onDismiss = { confirmRemove = false })
 }
 
 /** Any part of the vault as a password-protected PDF, made on the phone. */
@@ -664,7 +702,7 @@ fun ReportsScreen() {
         if (busy) item { com.zeusvault.ui.components.ProgressCard("Making your locked PDF", 0, 0, "Encrypting on this phone with AES-256") }
         made?.let { item { SuccessState("PDF ready", it) } }
         item {
-            ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, icon = ZIcons.Pdf) {
+            ClayButton(if (busy) "Making PDF…" else "Create locked PDF", Modifier.fillMaxWidth(), enabled = !busy, busy = busy, icon = ZIcons.Pdf) {
                 // Reports with people's details ask about masking every time, before anything is made.
                 if (kind == ReportKind.EXPENSES || kind == ReportKind.WISHLIST) pw = "" else askMask = true
             }
@@ -692,41 +730,54 @@ fun ReportsScreen() {
                 Crypto.wipe(u.vaultKey); u.wipeFieldKey()
                 busy = true
                 scope.launch(Dispatchers.Main) {
-                    val bytes = withContext(Dispatchers.Default) {
-                        val all = s.records.allOnce()
-                        val people = s.records.peopleOf(all)
-                        val opts = ReportOptions(hideFullNumbers = hide, includeScans = scans, includePasswords = passwords)
-                        val pick = when (kind) {
-                            ReportKind.SECTION -> all.filter { it.type.category == section }
-                            ReportKind.CHOSEN -> all.filter { it.id in chosen }
-                            else -> all
-                        }
-                        val revealed = if (priv != null) pick.associate { r ->
-                            r.id to r.type.secretKeys.mapNotNull { k -> s.records.secretCipher(r.id, k)?.let { cph -> runCatching { k to s.records.decryptSecret(r.id, k, cph, priv) }.getOrNull() } }.toMap()
-                        } else emptyMap()
-                        val images = if (scans) pick.associate { r ->
-                            r.id to s.db.attachments().forRecordOnce(r.id).filter { it.mime.startsWith("image") && it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.map { a ->
-                                val bytes = s.files.read(a.fileName)
-                                if (!hide) bytes else android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                    ?.let { b -> com.zeusvault.scan.ShareDoc.jpeg(com.zeusvault.scan.ShareDoc.mask(b).first) } ?: bytes
+                    val result = try {
+                        withContext(Dispatchers.Default) {
+                            val all = s.records.allOnce()
+                            val people = s.records.peopleOf(all)
+                            val opts = ReportOptions(hideFullNumbers = hide, includeScans = scans, includePasswords = passwords)
+                            val pick = when (kind) {
+                                ReportKind.SECTION -> all.filter { it.type.category == section }
+                                ReportKind.CHOSEN -> all.filter { it.id in chosen }
+                                else -> all
                             }
-                        } else emptyMap()
-                        val doc = when (kind) {
-                            ReportKind.WHOLE -> ReportBuilder.vault(pick, Category.booklet + listOf(Category.EDUCATION, Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT), people, opts, revealed, images)
-                            ReportKind.SECTION -> ReportBuilder.vault(pick, listOf(section), people, opts, revealed, images, section.title)
-                            ReportKind.CHOSEN -> ReportBuilder.vault(pick, Category.entries, people, opts, revealed, images, "Chosen records")
-                            ReportKind.EXPENSES -> ReportBuilder.expenses(s.db.expenses().allOnce(), Fmt.date(from) ?: LocalDate.now().minusMonths(1), Fmt.date(to) ?: LocalDate.now(),
-                                if (bySource) ReportBuilder.GroupBy.SOURCE else ReportBuilder.GroupBy.CATEGORY, s.db.budgets().allOnce(), opts)
-                            ReportKind.WISHLIST -> ReportBuilder.wishlist(s.db.lists().wishes().first())
-                            ReportKind.EMERGENCY -> ReportBuilder.emergencyDoc(ReportBuilder.emergencySheet(all, people))
+                            val revealed = if (priv != null) pick.associate { r ->
+                                r.id to r.type.secretKeys.mapNotNull { k -> s.records.secretCipher(r.id, k)?.let { cph -> runCatching { k to s.records.decryptSecret(r.id, k, cph, priv) }.getOrNull() } }.toMap()
+                            } else emptyMap()
+                            val images = if (scans) pick.associate { r ->
+                                r.id to s.db.attachments().forRecordOnce(r.id).filter { it.mime.startsWith("image") && it.name != com.zeusvault.core.session.AppContainer.PROFILE_PHOTO }.map { a ->
+                                    val rawBytes = s.files.read(a.fileName)
+                                    if (!hide) rawBytes else {
+                                        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                                        var sample = 1
+                                        while (bounds.outWidth / (sample * 2) >= 1600 || bounds.outHeight / (sample * 2) >= 1600) sample *= 2
+                                        val b = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                                        if (b == null) rawBytes else try {
+                                            val masked = com.zeusvault.scan.ShareDoc.mask(b).first
+                                            try { com.zeusvault.scan.ShareDoc.jpeg(masked) } finally { if (masked !== b) masked.recycle() }
+                                        } finally {
+                                            b.recycle()
+                                        }
+                                    }
+                                }
+                            } else emptyMap()
+                            val doc = when (kind) {
+                                ReportKind.WHOLE -> ReportBuilder.vault(pick, Category.booklet + listOf(Category.EDUCATION, Category.PASSWORDS, Category.SUBSCRIPTIONS, Category.LENT), people, opts, revealed, images)
+                                ReportKind.SECTION -> ReportBuilder.vault(pick, listOf(section), people, opts, revealed, images, section.title)
+                                ReportKind.CHOSEN -> ReportBuilder.vault(pick, Category.entries, people, opts, revealed, images, "Chosen records")
+                                ReportKind.EXPENSES -> ReportBuilder.expenses(s.db.expenses().allOnce(), Fmt.date(from) ?: LocalDate.now().minusMonths(1), Fmt.date(to) ?: LocalDate.now(),
+                                    if (bySource) ReportBuilder.GroupBy.SOURCE else ReportBuilder.GroupBy.CATEGORY, s.db.budgets().allOnce(), opts)
+                                ReportKind.WISHLIST -> ReportBuilder.wishlist(s.db.lists().wishes().first())
+                                ReportKind.EMERGENCY -> ReportBuilder.emergencyDoc(ReportBuilder.emergencySheet(all, people))
+                            }
+                            Pair("${doc.title} · about ${doc.pageEstimate} pages · made on this phone", PdfWriter.write(context, doc, password, masked = hide))
                         }
-                        val stamped = doc
-                        made = "${doc.title} · about ${doc.pageEstimate} pages · made on this phone"
-                        PdfWriter.write(context, stamped, password, masked = hide)
+                    } finally {
+                        priv?.let { Crypto.wipe(it) }
+                        busy = false
                     }
-                    priv?.let { Crypto.wipe(it) }
-                    busy = false
-                    sharePdf(context, app, bytes, kind.label)
+                    made = result.first
+                    sharePdf(context, app, result.second, kind.label)
                 }
             }
         }

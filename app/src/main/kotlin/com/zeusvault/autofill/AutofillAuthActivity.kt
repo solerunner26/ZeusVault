@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +72,11 @@ class AutofillAuthActivity : FragmentActivity() {
         setResult(Activity.RESULT_CANCELED)
 
         setContent {
-            ZeusTheme(app.settings.blocking().appearance) {
+            val settings by app.settings.flow.collectAsState(initial = app.settings.cachedOrDefault())
+            ZeusTheme(settings.appearance) {
                 val c = Clay.colors
                 val scope = rememberCoroutineScope()
-                val len = remember { app.settings.blocking().pinLength }
+                val len = settings.pinLength
                 var pin by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf("Unlock to fill ${domain ?: pkg}") }
                 var choices by remember { mutableStateOf<List<Pair<VaultRecord, Pair<String?, String?>>>?>(null) }
@@ -86,20 +90,22 @@ class AutofillAuthActivity : FragmentActivity() {
 
                 fun withKeys(u: Unwrapped) = scope.launch(Dispatchers.Main) {
                     val out = withContext(Dispatchers.Default) {
-                        val db = VaultDatabase.open(applicationContext, u.slot.id, u.vaultKey)
+                        val live = app.session.value?.takeIf { it.slot == u.slot }
+                        val db = live?.db ?: VaultDatabase.open(applicationContext, u.slot.id, u.vaultKey)
                         try {
                             val priv = app.keys.fieldPrivate(u.slot, u.fieldWrapKey) ?: return@withContext emptyList()
-                            val repo = RecordsRepo(db, app.keys.fieldPublic(u.slot))
-                            val logins = repo.allOnce().filter { it.type.id == "login" && LoginMatcher.matches(it, pkg, domain) }
-                            val res = logins.map { r ->
-                                val pw = repo.secretCipher(r.id, "password")?.let { runCatching { repo.decryptSecret(r.id, "password", it, priv) }.getOrNull() }
-                                r to (r["username"] to pw)
+                            try {
+                                val repo = live?.records ?: RecordsRepo(db, app.keys.fieldPublic(u.slot))
+                                val logins = repo.allOnce().filter { it.type.id == "login" && LoginMatcher.matches(it, pkg, domain) }
+                                logins.map { r ->
+                                    val pw = repo.secretCipher(r.id, "password")?.let { runCatching { repo.decryptSecret(r.id, "password", it, priv) }.getOrNull() }
+                                    r to (r["username"] to pw)
+                                }
+                            } finally {
+                                Crypto.wipe(priv)
                             }
-                            Crypto.wipe(priv)
-                            res
                         } finally {
-                            // Only reuse the database if the app's own session holds it; otherwise close it.
-                            if (app.session.value?.db !== db) db.close()
+                            if (live == null) db.close()
                             Crypto.wipe(u.vaultKey); u.wipeFieldKey()
                         }
                     }
@@ -117,7 +123,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     }
                 }
 
-                Column(Modifier.fillMaxSize().background(c.background).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+                Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
                     com.zeusvault.ui.components.ZeusMark(64.dp)
                     Text("Zeus Vault", style = MaterialTheme.typography.headlineLarge, color = c.text)
                     Text(message, style = MaterialTheme.typography.bodyMedium, color = c.muted)

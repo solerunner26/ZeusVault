@@ -80,12 +80,16 @@ fun Modifier.liveBlurBehind(radius: Dp, blur: Dp = 12.dp): Modifier {
     if (android.os.Build.VERSION.SDK_INT < 31) return this
     val blurred = rememberGraphicsLayer()
     val here = remember { floatArrayOf(0f, 0f) }
+    val cachedKey = remember { floatArrayOf(-1f, -1f, -1f, -1f) }
     return this
         .onGloballyPositioned { val p = it.positionInWindow(); here[0] = p.x; here[1] = p.y }
         .drawBehind {
             val b = blur.toPx()
             val r = radius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-            blurred.renderEffect = liquidEffect(size, r, b, 26.dp.toPx(), 30.dp.toPx())?.asComposeRenderEffect() ?: BlurEffect(b, b, TileMode.Clamp)
+            if (cachedKey[0] != size.width || cachedKey[1] != size.height || cachedKey[2] != r || cachedKey[3] != b) {
+                cachedKey[0] = size.width; cachedKey[1] = size.height; cachedKey[2] = r; cachedKey[3] = b
+                blurred.renderEffect = liquidEffect(size, r, b, 26.dp.toPx(), 30.dp.toPx())?.asComposeRenderEffect() ?: BlurEffect(b, b, TileMode.Clamp)
+            }
             blurred.record(androidx.compose.ui.unit.Density(density, fontScale), layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) { translate(source.origin.x - here[0], source.origin.y - here[1]) { drawLayer(source.layer) } }
             clipPath(glassPath(radius.toPx())) { drawLayer(blurred) }
         }

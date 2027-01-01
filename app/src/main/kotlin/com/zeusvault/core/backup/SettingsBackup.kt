@@ -50,7 +50,7 @@ object SettingsBackup {
                 lightFrom = minutes("lightFrom", a.lightFrom),
                 darkFrom = minutes("darkFrom", a.darkFrom),
                 followSystem = j.optBoolean("followSystem", a.followSystem),
-                palette = j.optString("palette", a.palette).ifBlank { a.palette },
+                palette = j.optString("palette", a.palette).takeIf { id -> com.zeusvault.ui.theme.Palettes.all.any { it.id == id } } ?: a.palette,
                 haptics = j.optBoolean("haptics", a.haptics),
                 lite = j.optBoolean("lite", a.lite),
                 style = com.zeusvault.ui.theme.SurfaceStyle.of(j.optString("style"))

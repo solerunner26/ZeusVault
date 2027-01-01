@@ -21,16 +21,41 @@ class Inbox(private val dir: File) {
         file(slot).appendText(ct.b64() + "\n")
     }
 
+    /** Decrypts every pending event. Keep the file until [consume] succeeds so crashes do not lose events. */
+    @Synchronized
+    fun peek(slot: String, privateKey: ByteArray): List<Pair<String, JSONObject>> {
+        val f = file(slot)
+        if (!f.exists()) return emptyList()
+        return f.readLines().filter { it.isNotBlank() }.mapNotNull { line ->
+            runCatching { line to JSONObject(String(FieldCrypto.decrypt(privateKey, line.unb64(), "inbox".toByteArray()))) }.getOrNull()
+        }
+    }
+
+    /** Removes only the raw lines that were successfully committed. */
+    @Synchronized
+    fun consume(slot: String, lines: Set<String>) {
+        if (lines.isEmpty()) return
+        val f = file(slot)
+        if (!f.exists()) return
+        val remaining = f.readLines().filter { it.isNotBlank() && it !in lines }
+        if (remaining.isEmpty()) {
+            f.delete()
+        } else {
+            val tmp = File(dir, "inbox_$slot.tmp")
+            tmp.writeText(remaining.joinToString("\n", postfix = "\n"))
+            if (!tmp.renameTo(f)) {
+                f.writeText(remaining.joinToString("\n", postfix = "\n"))
+                tmp.delete()
+            }
+        }
+    }
+
     /** Decrypts and removes every pending event. */
     @Synchronized
     fun drain(slot: String, privateKey: ByteArray): List<JSONObject> {
-        val f = file(slot)
-        if (!f.exists()) return emptyList()
-        val out = f.readLines().filter { it.isNotBlank() }.mapNotNull { line ->
-            runCatching { JSONObject(String(FieldCrypto.decrypt(privateKey, line.unb64(), "inbox".toByteArray()))) }.getOrNull()
-        }
-        f.delete()
-        return out
+        val entries = peek(slot, privateKey)
+        file(slot).delete()
+        return entries.map { it.second }
     }
 
     fun pending(slot: String): Int = file(slot).takeIf { it.exists() }?.readLines()?.count { it.isNotBlank() } ?: 0
