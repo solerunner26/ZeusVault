@@ -1,5 +1,7 @@
 package com.zeusvault.scan
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -79,10 +81,10 @@ object ShareDoc {
     /** All pages stacked into one image, same width, with a small white gap. */
     fun combine(pages: List<Bitmap>, width: Int = 1400): Bitmap {
         val valid = pages.filter { it.width > 0 && it.height > 0 }
-        if (valid.isEmpty()) return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        val scaled = valid.map { p -> Bitmap.createScaledBitmap(p, width, (p.height * width.toFloat() / p.width).toInt().coerceAtLeast(1), true) }
+        if (valid.isEmpty()) return createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val scaled = valid.map { p -> p.scale(width, (p.height * width.toFloat() / p.width).toInt().coerceAtLeast(1), true) }
         val gap = 40
-        val out = Bitmap.createBitmap(width + gap * 2, scaled.sumOf { it.height } + gap * (scaled.size + 1), Bitmap.Config.ARGB_8888)
+        val out = createBitmap(width + gap * 2, scaled.sumOf { it.height } + gap * (scaled.size + 1), Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawColor(Color.WHITE)
         var y = gap.toFloat()

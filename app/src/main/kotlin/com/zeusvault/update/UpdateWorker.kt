@@ -1,5 +1,6 @@
 package com.zeusvault.update
 
+import androidx.core.content.edit
 import android.content.Context
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -55,8 +56,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 /** The newest version seen on GitHub, so Home can show "Update ready" without asking again. Nothing private. */
 object UpdateState {
     private fun p(c: Context) = c.getSharedPreferences("updates", Context.MODE_PRIVATE)
-    fun remember(c: Context, version: String) = p(c).edit().putString("latest", version).apply()
+    fun remember(c: Context, version: String) = p(c).edit { putString("latest", version) }
     fun latest(c: Context): String? = p(c).getString("latest", null)?.takeIf { Updater.isNewer(it, Updater.installedVersion(c)) }
     fun notified(c: Context): String? = p(c).getString("notified", null)
-    fun markNotified(c: Context, version: String) = p(c).edit().putString("notified", version).apply()
+    fun markNotified(c: Context, version: String) = p(c).edit { putString("notified", version) }
 }

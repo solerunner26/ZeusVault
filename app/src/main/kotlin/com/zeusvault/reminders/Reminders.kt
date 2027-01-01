@@ -1,5 +1,6 @@
 package com.zeusvault.reminders
 
+import androidx.core.content.edit
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -172,10 +173,10 @@ object BackupNag {
     suspend fun check(context: Context, app: com.zeusvault.core.session.AppContainer) {
         if (!app.isSetUp) return
         val p = context.getSharedPreferences("backup_nag", Context.MODE_PRIVATE)
-        val setUpAt = p.getLong("setup_at", 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { p.edit().putLong("setup_at", it).apply() }
+        val setUpAt = p.getLong("setup_at", 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { p.edit { putLong("setup_at", it) } }
         val now = System.currentTimeMillis()
         if (due(app.settings.current().lastBackupAt, setUpAt, p.getLong("nag_at", 0L), now)) {
-            p.edit().putLong("nag_at", now).apply()
+            p.edit { putLong("nag_at", now) }
             Notifier.done(context, Notifier.ID_BACKUP_NAG, "Time for a fresh backup", "Your last encrypted backup is over a month old. Tap to make one.", "settings/backup")
         }
     }

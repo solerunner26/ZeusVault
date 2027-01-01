@@ -124,7 +124,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(c.background).verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-                    com.zeusvault.ui.components.ZeusMark(64.dp)
+                    com.zeusvault.ui.components.ZeusMark(size = 64.dp)
                     Text("Zeus Vault", style = MaterialTheme.typography.headlineLarge, color = c.text)
                     Text(message, style = MaterialTheme.typography.bodyMedium, color = c.muted)
                     val list = choices

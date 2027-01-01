@@ -1,5 +1,6 @@
 package com.zeusvault.core.session
 
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -369,7 +370,7 @@ class AppContainer(
         while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return jpeg
         val targetH = maxOf(1, size * bmp.height / maxOf(1, bmp.width))
-        val scaled = Bitmap.createScaledBitmap(bmp, size, targetH, true)
+        val scaled = bmp.scale(size, targetH, true)
         if (scaled !== bmp) bmp.recycle()
         return try {
             ByteArrayOutputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it); it.toByteArray() }

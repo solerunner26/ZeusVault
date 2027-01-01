@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.Dispatchers
 import android.Manifest
 import android.content.Intent
@@ -106,7 +107,7 @@ fun ExpensesScreen() {
     var day by remember(ym) { mutableStateOf<Int?>(null) }
     var payee by remember(ym) { mutableStateOf<String?>(null) }
     var view by remember { mutableStateOf("Overview") }
-    var shownDays by remember(ym, source, category) { mutableStateOf(10) }
+    var shownDays by remember(ym, source, category) { mutableIntStateOf(10) }
     // Settle credit card bills paid from a bank account, once per new entry.
     LaunchedEffect(all.size) {
         val after = s.prefs.get("card_bill_checked")?.toLongOrNull() ?: 0L

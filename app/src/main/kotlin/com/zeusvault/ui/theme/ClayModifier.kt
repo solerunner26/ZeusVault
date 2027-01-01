@@ -1,5 +1,6 @@
 package com.zeusvault.ui.theme
 
+import androidx.core.graphics.withSave
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
@@ -111,12 +112,12 @@ private fun DrawScope.drawInnerShadows(r: Float, colors: ClayColors) {
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = colors.highlight.toArgb()
             p.setShadowLayer(6.dp.toPx(), 3.dp.toPx(), 3.dp.toPx(), colors.highlight.toArgb())
-            canvas.nativeCanvas.save()
-            canvas.nativeCanvas.drawPath(ring.asAndroid(), p)
-            p.color = colors.innerShade.toArgb()
-            p.setShadowLayer(12.dp.toPx(), -4.dp.toPx(), -6.dp.toPx(), colors.innerShade.toArgb())
-            canvas.nativeCanvas.drawPath(ring.asAndroid(), p)
-            canvas.nativeCanvas.restore()
+            canvas.nativeCanvas.withSave {
+                canvas.nativeCanvas.drawPath(ring.asAndroid(), p)
+                p.color = colors.innerShade.toArgb()
+                p.setShadowLayer(12.dp.toPx(), -4.dp.toPx(), -6.dp.toPx(), colors.innerShade.toArgb())
+                canvas.nativeCanvas.drawPath(ring.asAndroid(), p)
+            }
         }
     }
 }

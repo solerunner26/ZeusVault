@@ -1,5 +1,6 @@
 package com.zeusvault.core.importer
 
+import androidx.core.graphics.createBitmap
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -117,7 +118,7 @@ object TextExtract {
                         val scale = 1800f / maxDim
                         val w = (page.width * scale).toInt().coerceAtLeast(1)
                         val h = (page.height * scale).toInt().coerceAtLeast(1)
-                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
+                        createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b ->
                             b.eraseColor(Color.WHITE)
                             page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         }

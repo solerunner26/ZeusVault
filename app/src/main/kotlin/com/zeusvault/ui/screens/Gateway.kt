@@ -1,5 +1,7 @@
 package com.zeusvault.ui.screens
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.core.graphics.scale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zeusvault.ui.theme.screenBackground
 import android.graphics.Bitmap
@@ -91,7 +93,7 @@ import java.time.LocalDate
 fun squareJpeg(bmp: Bitmap, size: Int = 512): ByteArray {
     val s = minOf(bmp.width, bmp.height)
     val cropped = Bitmap.createBitmap(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s)
-    val scaled = Bitmap.createScaledBitmap(cropped, size, size, true)
+    val scaled = cropped.scale(size, size, true)
     return ByteArrayOutputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it); it.toByteArray() }
 }
 
@@ -176,7 +178,7 @@ fun Onboarding(app: AppContainer, onDone: () -> Unit) {
         when (step) {
             0 -> {
                 Spacer(Modifier.height(40.dp))
-                com.zeusvault.ui.components.ZeusLogo(180.dp)
+                com.zeusvault.ui.components.ZeusLogo(size = 180.dp)
                 Text("Your family's records in one locked place. Everything stays on this phone, encrypted. No account, no server.", style = MaterialTheme.typography.bodyLarge, color = c.muted)
                 Spacer(Modifier.height(20.dp))
                 ClayButton("Get started", Modifier.fillMaxWidth().testTag("get_started")) { step = 1 }
@@ -336,7 +338,7 @@ fun LockScreen(app: AppContainer, onUnlocked: () -> Unit, onForgot: () -> Unit) 
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var wait by remember { mutableStateOf(app.limiter.remainingLockMillis()) }
+    var wait by remember { mutableLongStateOf(app.limiter.remainingLockMillis()) }
 
     LaunchedEffect(wait) {
         if (wait > 0) { delay(1000); wait = app.limiter.remainingLockMillis() }
@@ -370,7 +372,7 @@ fun LockScreen(app: AppContainer, onUnlocked: () -> Unit, onForgot: () -> Unit) 
         Spacer(Modifier.height(14.dp))
         Text(if (ambient.firstName.isNotBlank()) "Welcome back, ${ambient.firstName}" else "Welcome back", style = MaterialTheme.typography.bodyLarge, color = c.muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            com.zeusvault.ui.components.ZeusMark(40.dp)
+            com.zeusvault.ui.components.ZeusMark(size = 40.dp)
             Spacer(Modifier.width(10.dp))
             Text("Zeus Vault", style = MaterialTheme.typography.displayMedium, color = c.text)
         }

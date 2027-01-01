@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import android.content.Intent
 import android.net.Uri
@@ -201,7 +202,7 @@ fun WishEdit(id: Long, sharedName: String?, sharedLink: String?) {
                     ClayField("Name *", name, { name = it }, hint = "Soundbar", testTag = "wish_name")
                     links.forEach { l -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(l, Modifier.weight(1f).clickableNoRipple("Open in store") {
-                            val parsed = runCatching { Uri.parse(l.trim()) }.getOrNull()
+                            val parsed = runCatching { l.trim().toUri() }.getOrNull()
                             val scheme = parsed?.scheme?.lowercase()
                             if (parsed != null && (scheme == "https" || scheme == "http")) {
                                 app.autoLock.suspended = true

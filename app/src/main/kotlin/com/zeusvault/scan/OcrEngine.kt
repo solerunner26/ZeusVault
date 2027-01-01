@@ -1,5 +1,6 @@
 package com.zeusvault.scan
 
+import androidx.core.graphics.createBitmap
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -45,7 +46,7 @@ object OcrEngine {
     /** Starts loading the model in the background; safe to call any number of times. */
     fun warmUp(scope: CoroutineScope): Deferred<Unit> = warm ?: synchronized(this) {
         warm ?: scope.async(Dispatchers.Default) {
-            val probe = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+            val probe = createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
             try {
                 val ok = runCatching { process(probe) != null }.getOrDefault(false)
                 if (ok) _ready.value = true

@@ -1,5 +1,6 @@
 package com.zeusvault
 
+import androidx.core.net.toUri
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -100,7 +101,7 @@ class MainActivity : FragmentActivity() {
             }
             val (name, rawLink) = Wishlist.parseShared(text)
             val safeLink = rawLink?.takeIf {
-                val scheme = runCatching { android.net.Uri.parse(it).scheme?.lowercase() }.getOrNull()
+                val scheme = runCatching { it.toUri().scheme?.lowercase() }.getOrNull()
                 scheme == "http" || scheme == "https"
             }
             app.pendingRoute.value = "wish_new?name=${com.zeusvault.ui.NavArgs.arg((name ?: "").take(200))}&link=${com.zeusvault.ui.NavArgs.arg(safeLink ?: "")}"

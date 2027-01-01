@@ -111,7 +111,7 @@ fun UpdateScreen() {
             ClayCard(Modifier.fillMaxWidth().testTag("update_status"), tone = if (state is Updater.Check.Available) Tone.HERO else Tone.PLAIN) {
                 val on = state is Updater.Check.Available
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ZeusMark(48.dp)
+                    ZeusMark(size = 48.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         val s = state

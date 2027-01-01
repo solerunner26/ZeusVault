@@ -1,5 +1,6 @@
 package com.zeusvault.ui.screens
 
+import androidx.core.net.toUri
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -532,8 +533,8 @@ fun RecordDetail(id: Long) {
                             }
                             raw != null -> FieldLine(f.label, displayValue(f, raw, people, all)) {
                                 when (f.type) {
-                                    FieldType.PHONE -> IconAction(ZIcons.Phone, "Call") { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$raw"))) }
-                                    FieldType.EMAIL -> IconAction(ZIcons.Mail, "Email") { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$raw"))) } }
+                                    FieldType.PHONE -> IconAction(ZIcons.Phone, "Call") { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$raw".toUri())) }
+                                    FieldType.EMAIL -> IconAction(ZIcons.Mail, "Email") { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:$raw".toUri())) } }
                                     FieldType.LINK -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open linked record") { nav.navigate("record/$lid") } }
                                     FieldType.PERSON -> People.id(raw)?.let { lid -> IconAction(ZIcons.Chevron, "Open person") { nav.navigate("record/$lid") } }
                                     else -> if ((f.check != null && f.check !in setOf(com.zeusvault.core.schema.Check.DAY_OF_MONTH, com.zeusvault.core.schema.Check.MONTH_YEAR)) || f.key.endsWith("_no") || f.key == "ifsc" || f.key == "upi") {

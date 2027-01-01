@@ -1,9 +1,9 @@
 package com.zeusvault.ui.screens
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.app.AlarmManager
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
@@ -164,7 +164,7 @@ fun MeScreen() {
         item { ClayButton("Lock now", Modifier.fillMaxWidth().testTag("lock_now"), secondary = true, icon = ZIcons.Lock) { app.lock() } }
         item {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                com.zeusvault.ui.components.ZeusLogo(96.dp)
+                com.zeusvault.ui.components.ZeusLogo(size = 96.dp)
                 val version = remember { runCatching { app.context.packageManager.getPackageInfo(app.context.packageName, 0).versionName }.getOrNull() ?: "" }
                 Text("Version $version · private, on this phone", style = MaterialTheme.typography.bodySmall, color = c.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,10 +376,9 @@ fun SecurityScreen() {
             val ignoring = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
             ClayCard(Modifier.fillMaxWidth()) {
                 Text("Reliable reminders", style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text(if (ignoring) "Battery optimisation is off for Zeus Vault." else "Some phones (Xiaomi, Oppo, Vivo, Realme, OnePlus) stop background alarms. Allow Zeus Vault to run in the background.", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                if (!ignoring) Pill("Allow", onClick = {
-                    app.autoLock.suspended = true
-                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+                Text(if (ignoring) "Battery optimisation is off for Zeus Vault." else "Choose All apps, then Zeus Vault. Select Don’t optimise to keep reminders on time.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                if (!ignoring) Pill("Battery settings", onClick = {
+                    ReliableReminders.open(context, app)
                 })
             }
         }
@@ -569,7 +568,7 @@ fun NotificationsScreen() {
                 val am = context.getSystemService(AlarmManager::class.java)
                 if (Build.VERSION.SDK_INT >= 31 && am?.canScheduleExactAlarms() == false) Pill("Allow exact alarms", onClick = {
                     app.autoLock.suspended = true
-                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+                    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri())) }
                 })
             }
         }

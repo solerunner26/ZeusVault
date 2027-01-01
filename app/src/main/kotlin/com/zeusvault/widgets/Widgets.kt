@@ -1,5 +1,6 @@
 package com.zeusvault.widgets
 
+import androidx.core.graphics.createBitmap
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -235,7 +236,7 @@ class SpendWidget : GlanceAppWidget() {
 
     private fun ring(values: List<Long>, dark: Boolean): Bitmap {
         val size = 180
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val stroke = 30f
         val rect = RectF(stroke, stroke, size - stroke, size - stroke)
@@ -257,7 +258,7 @@ class SpendWidget : GlanceAppWidget() {
 
     private fun bars(values: List<Long>): Bitmap {
         val w = 300; val h = 70
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)

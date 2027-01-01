@@ -1,7 +1,7 @@
 package com.zeusvault.ui.screens
 
+import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -71,7 +71,7 @@ fun MediclaimScreen() {
     val today = LocalDate.now()
     fun dial(number: String) {
         app.autoLock.suspended = true
-        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, "tel:$number".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { app.autoLock.suspended = false }
     }
     Screen("Mediclaim", "Health policies, cards and claims", onBack = { nav.popBackStack() }, actions = {

@@ -1,5 +1,7 @@
 package com.zeusvault.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
@@ -127,7 +129,7 @@ fun PasswordsScreen() {
                     Text(if (enabled) "On. Logins are offered after a fingerprint check, matched by app or website." else "Off until you turn it on in Android settings.", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     if (!enabled) Pill("Turn on", onClick = {
                         app.autoLock.suspended = true
-                        runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(android.net.Uri.parse("package:${context.packageName}"))) }
+                        runCatching { context.startActivity(Intent(AndroidSettings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData("package:${context.packageName}".toUri())) }
                     })
                 }
             }
@@ -145,7 +147,7 @@ fun PasswordCheckScreen() {
     val c = Clay.colors
     val scope = com.zeusvault.ui.components.rememberSafeScope()
     var issues by remember { mutableStateOf<List<PasswordIssue>?>(null) }
-    var checked by remember { mutableStateOf(0) }
+    var checked by remember { mutableIntStateOf(0) }
     Screen("Password check", "On this phone only. No online breach check.", onBack = { nav.popBackStack() }) {
         val list = issues
         if (list == null) {

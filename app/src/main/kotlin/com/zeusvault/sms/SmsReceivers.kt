@@ -1,5 +1,6 @@
 package com.zeusvault.sms
 
+import androidx.core.content.edit
 import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -29,7 +30,7 @@ object SmsIntake {
     @Synchronized
     fun countMiss(context: Context) {
         val p = context.getSharedPreferences("sms_stats", Context.MODE_PRIVATE)
-        p.edit().putInt("missed", p.getInt("missed", 0) + 1).apply()
+        p.edit { putInt("missed", p.getInt("missed", 0) + 1) }
     }
 
     fun missed(context: Context) = context.getSharedPreferences("sms_stats", Context.MODE_PRIVATE).getInt("missed", 0)

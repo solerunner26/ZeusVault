@@ -1,5 +1,6 @@
 package com.zeusvault.update
 
+import androidx.core.net.toUri
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -211,7 +212,7 @@ object Updater {
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
 
     fun allowInstallsIntent(context: Context) =
-        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
+        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
 
     /**
      * Hands the APK to Android's installer as an update of this app. When Zeus Vault installed the

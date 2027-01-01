@@ -1,5 +1,6 @@
 package com.zeusvault.core.session
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.Intent
 import android.util.Base64
@@ -22,7 +23,7 @@ object RouteGate {
         cached ?: run {
             val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             p.getString("t", null) ?: Base64.encodeToString(ByteArray(24).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
-                .also { p.edit().putString("t", it).apply() }
+                .also { p.edit { putString("t", it) } }
         }.also { cached = it }
     }
 

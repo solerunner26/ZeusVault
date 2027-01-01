@@ -13,6 +13,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -129,13 +131,14 @@ private fun BrandMoment(onDone: () -> Unit) {
         Modifier.fillMaxSize().screenBackground(c).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Skip") { onDone() }.testTag("splash"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }) { ZeusLogo(200.dp) }
+        Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }) { ZeusLogo(size = 200.dp) }
     }
 }
 
 @Composable
 private fun Intro(onDone: () -> Unit) {
     val c = Clay.colors
+    val still = reduceMotion()
     val pager = rememberPagerState { PAGES }
     val scope = rememberCoroutineScope()
     val last = pager.currentPage == PAGES - 1
@@ -144,7 +147,7 @@ private fun Intro(onDone: () -> Unit) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (pager.currentPage > 0) {
-                    ZeusMark(36.dp)
+                    ZeusMark(size = 36.dp)
                     Spacer(Modifier.width(8.dp))
                     Text("Zeus Vault", style = MaterialTheme.typography.titleMedium, color = c.text)
                 }
@@ -159,13 +162,17 @@ private fun Intro(onDone: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dots(pager) { i -> scope.launch(Dispatchers.Main) { pager.animateScrollToPage(i) } }
+                Dots(pager) { i -> scope.launch(Dispatchers.Main) { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } }
                 Spacer(Modifier.weight(1f))
                 ClayButton(
                     if (last) "Get started" else "Next", Modifier.testTag("intro_next"),
                     icon = if (last) ZIcons.Check else ZIcons.Chevron,
                 ) {
-                    if (last) onDone() else scope.launch(Dispatchers.Main) { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(420, easing = FastOutSlowInEasing)) }
+                    if (last) onDone() else scope.launch(Dispatchers.Main) {
+                        val next = pager.currentPage + 1
+                        if (still) pager.scrollToPage(next)
+                        else pager.animateScrollToPage(next, animationSpec = tween(420, easing = FastOutSlowInEasing))
+                    }
                 }
             }
         }
@@ -178,10 +185,16 @@ private fun Dots(pager: PagerState, onPick: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         repeat(PAGES) { i ->
             // The active dot stretches as the page settles.
-            val nearness = (1f - kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - i)).coerceIn(0f, 1f)
+            fun nearness() = (1f - kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - i)).coerceIn(0f, 1f)
             Box(
-                Modifier.padding(3.dp).height(8.dp).width(8.dp + 16.dp * nearness).clip(RoundedCornerShape(4.dp))
-                    .background(if (nearness > 0.5f) c.violet5 else c.violet2)
+                Modifier.padding(3.dp).height(8.dp)
+                    .layout { measurable, constraints ->
+                        val width = (8.dp + 16.dp * nearness()).roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val dot = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(dot.width, dot.height) { dot.placeRelative(0, 0) }
+                    }
+                    .clip(RoundedCornerShape(4.dp))
+                    .drawBehind { drawRect(if (nearness() > 0.5f) c.violet5 else c.violet2) }
                     .clickable(onClickLabel = "Page ${i + 1} of $PAGES") { onPick(i) },
             )
         }
@@ -193,11 +206,11 @@ private fun Dots(pager: PagerState, onPick: (Int) -> Unit) {
 private fun BoxScope.Backdrop(pager: PagerState) {
     val c = Clay.colors
     val still = reduceMotion()
-    val t = rememberInfiniteTransition(label = "backdrop")
-    val drift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "drift")
-    val phase = if (still) 0f else drift
-    val swipe = pager.currentPage + pager.currentPageOffsetFraction
+    val drift = if (still) null else rememberInfiniteTransition(label = "backdrop")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "drift")
     Canvas(Modifier.matchParentSize()) {
+        val phase = drift?.value ?: 0f
+        val swipe = pager.currentPage + pager.currentPageOffsetFraction
         val w = size.width; val h = size.height
         fun blob(cx: Float, cy: Float, r: Float, color: Color) = drawCircle(
             Brush.radialGradient(listOf(color, Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy),
@@ -244,7 +257,7 @@ private fun BrandPage() {
             Canvas(Modifier.matchParentSize()) {
                 drawCircle(Brush.radialGradient(listOf(c.violet3.copy(alpha = glow), Color.Transparent)), size.minDimension / 2)
             }
-            Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value; translationY = bob }) { ZeusLogo(220.dp) }
+            Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value; translationY = bob }) { ZeusLogo(size = 220.dp) }
         }
         Column(Modifier.graphicsLayer { this.alpha = textIn.value; translationY = (1f - textIn.value) * 30f }, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Your family's money, papers and passwords", style = MaterialTheme.typography.headlineMedium, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
@@ -338,7 +351,7 @@ private fun VaultIllustration() {
         ) {
             Box(Modifier.offset(14.dp, 16.dp).size(26.dp, 20.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF2D27A)))
             Text("•••• 4295", Modifier.offset(14.dp, 52.dp), style = MaterialTheme.typography.titleSmall, color = Color.White)
-            Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { ZeusMark(24.dp) }
+            Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) { ZeusMark(size = 24.dp) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.zeusvault.core.brand
 
+import androidx.core.graphics.createBitmap
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,7 +42,7 @@ object BrandArt {
         val id = resFor(context, nameOrKey).takeIf { it != 0 } ?: return null
         return bitmaps.getOrPut("$id@$px") {
             val d = ContextCompat.getDrawable(context, id) ?: return null
-            Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+            createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
                 val c = Canvas(b)
                 c.drawColor(android.graphics.Color.WHITE)
                 val pad = px / 8
@@ -54,6 +55,6 @@ object BrandArt {
     /** The app's own mark, for notifications about Zeus Vault itself. */
     fun appMark(context: Context, px: Int = 128): Bitmap? = bitmaps.getOrPut("zv@$px") {
         val d = ContextCompat.getDrawable(context, com.zeusvault.R.drawable.zv_mark) ?: return null
-        Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(Canvas(b)) }
+        createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, px, px); d.draw(Canvas(b)) }
     }
 }

@@ -124,7 +124,7 @@ fun PermissionsScreen(app: AppContainer, onDone: () -> Unit) {
     fun askBattery() {
         if (ReliableReminders.ignoring(context)) { if (sms) startImport(); return }
         app.autoLock.suspended = true
-        runCatching { batteryLauncher.launch(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+        runCatching { batteryLauncher.launch(ReliableReminders.batterySettings()) }
             .onFailure { app.autoLock.suspended = false; if (sms) startImport() }
     }
     val permsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -148,7 +148,7 @@ fun PermissionsScreen(app: AppContainer, onDone: () -> Unit) {
         Modifier.fillMaxSize().screenBackground(c).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(22.dp).testTag("permissions"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ZeusMark(56.dp)
+        ZeusMark(size = 56.dp)
         Text("Let Zeus Vault work for you", style = MaterialTheme.typography.headlineLarge, color = c.text, modifier = Modifier.semantics { heading() })
         Text("Three permissions, each for one job. Everything they touch stays on this phone.", style = MaterialTheme.typography.bodyLarge, color = c.muted)
         PermissionRow(ZIcons.Mail, "Read bank SMS", "Spends from bank and UPI alerts are logged and sorted by themselves. OTPs are skipped; only the amount, payee and account are kept, encrypted.", sms)

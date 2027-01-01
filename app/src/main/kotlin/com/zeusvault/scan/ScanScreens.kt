@@ -1,5 +1,7 @@
 package com.zeusvault.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.graphics.createBitmap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -126,7 +128,7 @@ private fun renderPdf(context: android.content.Context, uri: Uri): List<Bitmap> 
         PdfRenderer(fd).use { r ->
             (0 until minOf(r.pageCount, 20)).map { i ->
                 r.openPage(i).use { p ->
-                    val bmp = Bitmap.createBitmap(p.width * 2, p.height * 2, Bitmap.Config.ARGB_8888)
+                    val bmp = createBitmap(p.width * 2, p.height * 2, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(android.graphics.Color.WHITE)
                     p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     bmp
@@ -149,7 +151,7 @@ fun ScannerScreen(recordId: Long, kindArg: String) {
     val c = Clay.colors
     val scope = rememberCoroutineScope()
     val pages = remember { mutableStateListOf<ScanPage>() }
-    var current by remember { mutableStateOf(0) }
+    var current by remember { mutableIntStateOf(0) }
     // "newdoc" and "newcert" make their record on save; the person first picks what it is.
     val makesRecord = recordId == 0L && (kind == "newdoc" || kind == "newcert")
     var picked by remember { mutableStateOf<com.zeusvault.core.smart.DocCatalog.Entry?>(null) }
@@ -329,7 +331,7 @@ private fun QuadEditor(page: ScanPage, onChange: (Quad) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val img = remember(page.raw, page.filter) { ImageOps.filter(page.raw, page.filter).asImageBitmap() }
     var quad by remember(page) { mutableStateOf(page.quad) }
-    var drag by remember { mutableStateOf(-1) }
+    var drag by remember { mutableIntStateOf(-1) }
     Box(Modifier.fillMaxWidth().aspectRatio(page.raw.width / page.raw.height.toFloat()).clip(RoundedCornerShape(18.dp)).onSizeChanged { size = it }) {
         Image(img, "Scanned page", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         Canvas(Modifier.fillMaxSize().pointerInput(page) {
@@ -378,7 +380,7 @@ private fun CameraCapture(
     val executor = remember { Executors.newSingleThreadExecutor() }
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     var rect by remember { mutableStateOf<RectF?>(null) }
-    var steady by remember { mutableStateOf(0) }
+    var steady by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
 
     fun shoot() {

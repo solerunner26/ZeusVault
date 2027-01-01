@@ -1,7 +1,7 @@
 package com.zeusvault.ui.theme
 
+import androidx.core.graphics.withSave
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -149,14 +149,14 @@ internal fun Modifier.liquid(colors: ClayColors, radius: Dp, fill: Color, brush:
                 // Soft shadow, clipped to the outside so it never clouds the glass.
                 drawIntoCanvas { canvas ->
                     val n = canvas.nativeCanvas
-                    n.save()
-                    n.clipOutPath((path as androidx.compose.ui.graphics.AndroidPath).internalPath)
-                    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        color = fill.copy(alpha = 0.01f).toArgb()
-                        setShadowLayer(20.dp.toPx() * elevation, 0f, 8.dp.toPx() * elevation, colors.shadow.copy(alpha = colors.shadow.alpha * 0.7f).toArgb())
+                    n.withSave {
+                        n.clipOutPath((path as androidx.compose.ui.graphics.AndroidPath).internalPath)
+                        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = fill.copy(alpha = 0.01f).toArgb()
+                            setShadowLayer(20.dp.toPx() * elevation, 0f, 8.dp.toPx() * elevation, colors.shadow.copy(alpha = colors.shadow.alpha * 0.7f).toArgb())
+                        }
+                        n.drawPath(path.internalPath, p)
                     }
-                    n.drawPath(path.internalPath, p)
-                    n.restore()
                 }
                 if (layer != null) {
                     layer.record(androidx.compose.ui.unit.Density(density, fontScale), layoutDirection, androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())) { translate(-pos[0], -pos[1]) { liquidScene(colors, window) } }

@@ -1,5 +1,7 @@
 package com.zeusvault.scan
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -82,7 +84,7 @@ object ImageOps {
         val s = floatArrayOf(pts[0].x, pts[0].y, pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y)
         val d = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
         if (!m.setPolyToPoly(s, 0, d, 0, 4)) return src
-        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     }
@@ -94,7 +96,7 @@ object ImageOps {
             val k = 1.7f; val t = (-0.5f * k + 0.5f) * 255f
             cm.postConcat(ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, t, 0f, k, 0f, 0f, t, 0f, 0f, k, 0f, t, 0f, 0f, 0f, 1f, 0f)))
         }
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
         return out
     }
@@ -112,7 +114,7 @@ object ImageOps {
     fun jpeg(b: Bitmap, quality: Int = 88, maxSide: Int = 2200): ByteArray {
         val longest = maxOf(b.width, b.height)
         val scale = if (longest <= 0 || maxSide <= 0) 1f else minOf(1f, maxSide / longest.toFloat())
-        val s = if (scale < 1f) Bitmap.createScaledBitmap(b, maxOf(1, (b.width * scale).toInt()), maxOf(1, (b.height * scale).toInt()), true) else b
+        val s = if (scale < 1f) b.scale(maxOf(1, (b.width * scale).toInt()), maxOf(1, (b.height * scale).toInt()), true) else b
         return try {
             ByteArrayOutputStream().use { s.compress(Bitmap.CompressFormat.JPEG, quality, it); it.toByteArray() }
         } finally {

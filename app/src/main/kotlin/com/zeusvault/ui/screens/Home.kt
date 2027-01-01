@@ -281,7 +281,7 @@ fun HomeScreen() {
                 }
                 Text(ReliableReminders.advice(), style = MaterialTheme.typography.bodySmall, color = c.muted, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ClayButton("Allow") {
+                    ClayButton("Battery settings") {
                         scope.launch(Dispatchers.Main) { app.settings.update { it.copy(batteryPromptShown = true) } }
                         ReliableReminders.open(context, app)
                     }
@@ -371,14 +371,16 @@ object ReliableReminders {
         context.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
     fun advice(brand: String = android.os.Build.MANUFACTURER): String {
-        val base = "Allow Zeus Vault to run in the background so premium, EMI and card bill reminders arrive on the day."
+        val base = "For timely reminders, open Battery settings, choose All apps, then Zeus Vault. Select Don’t optimise."
         return if (brand.lowercase() in strictBrands) "$base On ${brand.replaceFirstChar { it.uppercase() }} phones, also turn on Autostart for Zeus Vault in the phone's app settings." else base
     }
+
+    fun batterySettings() = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
 
     fun open(context: android.content.Context, app: com.zeusvault.core.session.AppContainer) {
         app.autoLock.suspended = true
         runCatching {
-            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${context.packageName}")))
-        }
+            context.startActivity(batterySettings())
+        }.onFailure { app.autoLock.suspended = false }
     }
 }

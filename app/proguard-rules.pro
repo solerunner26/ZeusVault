@@ -3,7 +3,10 @@
 # Tink and BouncyCastle are looked up reflectively in places.
 -keep class com.google.crypto.tink.** { *; }
 -dontwarn com.google.crypto.tink.**
--keep class org.bouncycastle.** { *; }
+# PDFBox uses CMS and the vault uses Argon2. Neither uses EST certificate enrolment.
+# Fail minified builds if EST (including its permissive trust manager) becomes reachable.
+-keep class !org.bouncycastle.est.**,org.bouncycastle.** { *; }
+-checkdiscard class org.bouncycastle.est.**
 -dontwarn org.bouncycastle.**
 # PDFBox optional JPX/JBIG2 decoders are not bundled.
 -dontwarn com.gemalto.jp2.**

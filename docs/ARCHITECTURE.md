@@ -186,7 +186,8 @@ dates, `dateInput`/`dateShown` for typing, `expiryInput` for MM/YY, `amountInput
   stored) and saves, or seals into the Inbox when locked. `SmsImporter` reads the last N days on demand.
 - **Reminders**: `ReminderScheduler` sets exact morning/evening alarms; `ReminderAlarmReceiver` posts
   notices from AmbientStore via `NoticePlanner`; actions (Mark paid, Snooze) via `ReminderActionReceiver`;
-  `BootReceiver` and `RebuildWorker` restore alarms.
+  `BootReceiver` and `RebuildWorker` restore alarms. `ReliableReminders` opens the system battery
+  optimisation list. The app reads the exemption from PowerManager and requests no direct exemption permission.
 - **Updates**: `UpdateWorker` (WorkManager, daily, needs network).
 - **Widgets** refresh when the vault changes (`AppContainer.onVaultChanged`) and on unlock/lock.
 
@@ -207,7 +208,12 @@ Gradle (Kotlin DSL, version catalog `gradle/libs.versions.toml`): AGP 9.5, Kotli
 Room + SQLCipher, Tink, BouncyCastle, Glance, CameraX, ML Kit text recognition, PdfBox-Android,
 WorkManager, DataStore. Build types: `debug`, `staging` (release-like R8 build signed for tests) and
 `release` (R8, resource shrinking, arm64-v8a only, signed from `keystore.properties`). Keep rules:
-`app/proguard-rules.pro`; logos are kept by `res/raw/keep_brand_logos.xml`.
+`app/proguard-rules.pro`. Logos are kept by `res/raw/keep_brand_logos.xml`.
+
+PDFBox brings in Bouncy Castle PKIX. The updater uses Android's default HTTPS trust checks.
+The unused EST client includes a trust manager with an empty server check. Debug lint scans
+the full dependency. Staging and release builds use R8 `-checkdiscard` to fail if EST survives
+shrinking. Keep PDFBox CMS support and the vault's Argon2 provider available.
 
 ## 9. Repositories
 
